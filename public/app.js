@@ -3,6 +3,7 @@
 import { initRail } from "./rail.js";
 import { initBus } from "./bus.js";
 import { initPlanes } from "./planes.js";
+import { initCameras } from "./cameras.js";
 import { initWeather } from "./weather.js";
 import { loadSprites } from "./sprites.js";
 import { showCard, esc } from "./ui.js";
@@ -43,6 +44,7 @@ map.on("load", async () => {
   // planes register first so they win clicks over what's underneath; each layer starts on its own
   const results = await Promise.allSettled([
     Promise.resolve().then(() => (app.planes = initPlanes(map, app))),
+    Promise.resolve().then(() => (app.cameras = initCameras(map, app))),
     // bus after rail: its layers slot in between the rail lines and the stations
     initRail(map, app, sprites).then((r) => (app.rail = r)).finally(() => initBus(map, app, sprites).then((b) => (app.bus = b))),
   ]);
@@ -102,7 +104,8 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg); zoomed in, the buses around the view come straight from LTA DataMall.</li>
     <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>
     <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
-    <li><b>Weather in the status line</b>: Open-Meteo.</li></ul>
+    <li><b>Weather in the status line</b>: Open-Meteo.</li>
+    <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
