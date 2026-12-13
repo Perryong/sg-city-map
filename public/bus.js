@@ -1,0 +1,194 @@
+// Buses: every stop and service route from cheeaun/sgbusdata (data.busrouter.sg, MIT, built from LTA DataMall),
+// and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
+// Click a stop for its next buses (their live positions show on the map); click a service for its route.
+import { metres, measure, along, onRoute, screenSprite, ladder } from "./geo.js";
+import { showCard, updateCard, isOpen, esc, fitPadding } from "./ui.js";
+
+const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
+const OPERATOR = { SBST: "SBS Transit", SMRT: "SMRT", TTS: "Tower Transit", GAS: "Go-Ahead" };
+const LOAD = { SEA: "Seats available", SDA: "Standing", LSD: "Limited standing" };
+const TYPE = { SD: "single deck", DD: "double deck", BD: "bendy" };
+const fc = (features) => ({ type: "FeatureCollection", features });
+const pt = (c, properties = {}) => ({ type: "Feature", properties, geometry: { type: "Point", coordinates: c } });
+
+const ROUTE = ["#e03174", "#7c3aed"];   // the two directions of a service, as drawn on the map and in its diagram
+
+// a map pin for each end of a route, drawn once
+function pinIcon() {
+  const c = document.createElement("canvas"); c.width = 36; c.height = 48;
+  const g = c.getContext("2d");
+  g.fillStyle = ROUTE[0]; g.beginPath(); g.arc(18, 17, 14, Math.PI, 0); g.quadraticCurveTo(32, 30, 18, 46); g.quadraticCurveTo(4, 30, 4, 17); g.fill();
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(18, 17, 6, 0, 2 * Math.PI); g.fill();
+  return g.getImageData(0, 0, 36, 48);
+}
+
+// sprites: from loadSprites (sprites.js), or null to draw buses as numbered dots
+export async function initBus(map, app, sprites) {
+  const [services, raw] = await Promise.all(["services.min.json", "stops.min.json"].map((f) => fetch(DATA + f).then((r) => r.json())));
+  const stops = Object.fromEntries(Object.entries(raw).map(([code, [lon, lat, name, road]]) => [code, { code, lon, lat, name, road }]));
+  let routesP = null;   // 7 MB of route shapes, fetched the first time a route is asked for
+  // a failed download is forgotten, so the next service asked for tries again
+  const routes = () => (routesP ||= fetch(DATA + "routes.min.geojson").then((r) => r.json()).catch((e) => { routesP = null; throw e; }));
+
+  map.addSource("bus-stops", { type: "geojson", data: fc(Object.values(stops).map((s) => pt([s.lon, s.lat], { code: s.code, name: s.name }))) });
+  map.addSource("bus-route", { type: "geojson", data: fc([]) });
+  map.addSource("bus-live", { type: "geojson", data: fc([]) });
+  const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 12, a, 17, b];
+  // stops under the rail lines; a chosen route over them, under the stations
+  const before = map.getLayer("rail-casing") ? "rail-casing" : undefined, routeBefore = map.getLayer("rail-station") ? "rail-station" : undefined;
+  const dirColour = ["match", ["get", "pattern"], 0, ROUTE[0], ROUTE[1]];
+  map.addImage("pin", pinIcon(), { pixelRatio: 2 });
+  map.addLayer({ id: "bus-route-casing", type: "line", source: "bus-route", filter: ["==", "$type", "LineString"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": z(5, 10) } }, routeBefore);
+  map.addLayer({ id: "bus-route-line", type: "line", source: "bus-route", filter: ["==", "$type", "LineString"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": dirColour, "line-width": z(2.5, 5.5) } }, routeBefore);
+  map.addLayer({ id: "bus-route-stop", type: "circle", source: "bus-route", filter: ["all", ["==", "$type", "Point"], ["!has", "end"]], paint: { "circle-color": "#fff", "circle-radius": z(3, 6), "circle-stroke-color": dirColour, "circle-stroke-width": z(1.5, 2.5) } }, routeBefore);
+  map.addLayer({ id: "bus-route-end", type: "symbol", source: "bus-route", filter: ["has", "end"],
+    layout: { "icon-image": "pin", "icon-anchor": "bottom", "icon-allow-overlap": true, "text-field": ["format", ["get", "code"], { "font-scale": 0.8 }, "\n", {}, ["get", "name"], {}], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-anchor": "left", "text-offset": [0.9, -1.1], "text-justify": "left" },
+    paint: { "text-color": ROUTE[0], "text-halo-color": "#fff", "text-halo-width": 1.8 } });
+  map.addLayer({ id: "bus-stop", type: "circle", source: "bus-stops", minzoom: 14.5, paint: { "circle-color": "#fff", "circle-radius": z(2, 5.5), "circle-stroke-color": "#1a9b4b", "circle-stroke-width": 1.6 } }, before);
+  map.addLayer({ id: "bus-stop-label", type: "symbol", source: "bus-stops", minzoom: 16.5, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1], "text-anchor": "top" }, paint: { "text-color": "#14532d", "text-halo-color": "#fff", "text-halo-width": 1.4 } }, before);
+  map.addLayer({ id: "bus-live-dot", type: "circle", source: "bus-live", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": z(9, 13), "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: "bus-live-no", type: "symbol", source: "bus-live", ...(sprites && { maxzoom: 13 }), layout: { "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": z(9, 12), "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
+  // zoomed in, each bus is the Blender-rendered double-decker, turned the way it is going, with its number over it
+  if (sprites) map.addLayer({ id: "bus-live-3d", type: "symbol", source: "bus-live", minzoom: 13,
+    layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y",
+      "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "bottom", "text-offset": [0, -1.4], "text-allow-overlap": true },
+    paint: { "text-color": "#fff", "text-halo-color": "#1f5a20", "text-halo-width": 2.2 } });
+  app.groups.bus = ["bus-stop", "bus-stop-label", "bus-route-casing", "bus-route-line", "bus-route-stop", "bus-route-end", "bus-live-dot", "bus-live-no", "bus-live-3d"];
+
+  const railOpacity = map.getLayer("rail-line") ? map.getPaintProperty("rail-line", "line-opacity") : undefined;
+
+  // Live buses glide to their newest reported spot over 3 s. On their route (once the route lines are in) they glide
+  // along it and face along the road; otherwise in a straight line, facing the way they moved.
+  // service no -> { m, a0, a1, dir, t0 } on the route (a = metres along line m, dir = which way along it the bus is
+  // going), or { from, to, t0, way: [a, b] }
+  const live = new Map();
+  const lerp = (b) => Math.min(1, (Date.now() - b.t0) / 3000);
+  const alongNow = (b) => b.a0 + (b.a1 - b.a0) * lerp(b);
+  const at = (b) => { if (b.m) return along(b.m, alongNow(b)); const f = lerp(b); return [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f]; };
+  const way = (b) => { if (!b.m) return b.way; const a = alongNow(b); return [along(b.m, a - 8 * b.dir), along(b.m, a + 8 * b.dir)]; };
+  // service `no`'s route line and its stops in calling order, both measured, for the direction that calls at `code`
+  // (cached per direction and stop)
+  const lines = new Map();
+  function routeTo(all, no, code) {
+    const d = services[no]?.routes.findIndex((r) => r.includes(code)) ?? -1, k = no + "/" + code;
+    if (!lines.has(k)) {
+      const f = d < 0 ? null : all.features.find((f) => f.properties.number === no && f.properties.pattern === d);
+      const codes = f && services[no].routes[d].filter((c) => stops[c]), s = codes && measure(codes.map((c) => [stops[c].lon, stops[c].lat]));
+      // how far along its stops this one is; the last time it comes, for a loop that starts and ends here
+      lines.set(k, f && codes.length > 1 && { m: measure(f.geometry.coordinates), s, upTo: s.cum[codes.lastIndexOf(code)] });
+    }
+    return lines.get(k);
+  }
+  const drawLive = () => {
+    map.getSource("bus-live").setData(fc([...live].map(([no, b]) => {
+      const [w0, w1] = way(b), p = map.project(w0), q = map.project(w1);
+      const { frame, rot } = screenSprite(q.x - p.x, q.y - p.y);
+      return pt(at(b), { no, img: `bus-${frame}`, rot });
+    })));
+  };
+  setInterval(() => { if (live.size) drawLive(); }, 100);
+  const clearLive = () => { live.clear(); drawLive(); };
+
+  // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
+  const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
+  const when = (a) => { const m = mins(a); return m === "" ? "–" : m === 0 ? "<b>Arr</b>" : `${m} min`; };
+  function showStop(code) {
+    const s = stops[code]; if (!s) return false;
+    const head = `<h2>${esc(s.name)}</h2><p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>`;
+    let timer = 0, alive = true, id = 0;
+    async function refresh() {
+      try {
+        const j = await fetch(ARRIVALS + code).then((r) => r.json());
+        if (!alive) return;
+        const svc = (j.services || []).sort((a, b) => a.no.localeCompare(b.no, "en", { numeric: true }));
+        const rows = svc.map((v) => `<tr><td class="svc"><button class="link" data-service="${esc(v.no)}" title="${esc(OPERATOR[v.operator] || v.operator)}">${esc(v.no)}</button></td>
+          <td>${v.next?.load ? `<span class="load ${LOAD[v.next.load] ? v.next.load : ""}" title="${LOAD[v.next.load] || ""}"></span>` : ""}${when(v.next)}</td><td>${when(v.next2)}</td><td>${when(v.next3)}</td>
+          <td class="sub">${esc(TYPE[v.next?.type] || "")}${v.next?.feature === "WAB" ? " ♿" : ""}</td></tr>`).join("");
+        updateCard(id, `${head}${rows ? `<table>${rows}</table><p class="note"><span class="load SEA"></span>seats <span class="load SDA"></span>standing <span class="load LSD"></span>limited · live from LTA DataMall, updated ${new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" })}</p>` : `<p class="sub">No buses due right now.</p>`}`);
+        // where the next bus of each service is now (0,0 when the operator isn't reporting it)
+        const all = await routes().catch(() => null);   // the route lines, to put each bus on its road
+        if (!alive) return;
+        const seen = new Set();
+        for (const v of svc.filter((v) => v.next?.lat)) {
+          const p = [v.next.lng, v.next.lat], b = live.get(v.no), r = all && routeTo(all, v.no, code), on = r && onRoute(r.m, r.s, p, r.upTo);
+          if (on && on.off < 60) {
+            // glide on from where it is drawn, unless that is far round the line (a route over the same road twice)
+            const same = b?.m === r.m && Math.abs(alongNow(b) - on.along) < metres(at(b), p) * 3 + 200, a0 = same ? alongNow(b) : on.along;
+            // which way it is going: the way it has moved along its road if it has (that settles it), else what it
+            // was going before, else the guess from its stops
+            const dir = same && Math.abs(on.along - a0) >= 30 ? Math.sign(on.along - a0) : same ? b.dir : on.dir;
+            live.set(v.no, { m: r.m, a0, a1: on.along, dir, t0: Date.now() });
+          } else {
+            // off its route (or no route): the way it moved since the last report, else towards this stop
+            const from = b ? at(b) : p, w = metres(from, p) > 5 ? [from, p] : b && !b.m ? b.way : [p, [s.lon, s.lat]];
+            live.set(v.no, { from, to: p, t0: Date.now(), way: w });
+          }
+          seen.add(v.no);
+        }
+        for (const no of live.keys()) if (!seen.has(no)) live.delete(no);
+        drawLive();
+      } catch { if (alive) updateCard(id, `${head}<p class="sub">Arrivals are unavailable right now.</p>`); }
+      if (alive) timer = setTimeout(refresh, 20000);
+    }
+    id = showCard(`${head}<p class="sub">Loading arrivals…</p>`, () => { alive = false; clearTimeout(timer); clearLive(); });
+    refresh();
+    map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
+    return true;
+  }
+
+  // ---- a service's route, both directions: on the map, and as a line diagram with facing stops side by side ----
+  const stopLabel = (c) => `<button class="link" data-stop="${esc(c)}"><small>${esc(c)}</small>${esc(stops[c]?.name || c)}</button>`;
+  function diagram(svc) {
+    const [a, b = []] = svc.routes.map((r) => r.filter((c) => stops[c]));
+    // LTA numbers the stops on either side of a road alike: same first four digits, last digits adding to 10
+    // (62129 faces 62121); failing that, two stops within 60 m face each other
+    const facing = (x, y) => x.slice(0, 4) === y.slice(0, 4) && +x[4] + +y[4] === 10;
+    const dist = (x, y) => (x === y || facing(x, y) ? 0 : metres([stops[x].lon, stops[x].lat], [stops[y].lon, stops[y].lat]));
+    const rows = ladder(a, [...b].reverse(), dist, 60);
+    const two = b.length > 0, name = (c) => esc(stops[c]?.name || c);
+    const head = `<div class="dir L">↓ To ${name(a.at(-1))}</div><div></div><div></div><div></div>${two ? `<div class="dir R">↑ To ${name(b.at(-1))}</div>` : "<div></div>"}`;
+    const body = rows.map(([x, y]) => x && x === y
+      ? `<div class="end">${stopLabel(x)}</div><div class="rail L"><i></i></div><div class="tie same"></div><div class="rail R"><i></i></div><div></div>`
+      : `<div class="lbl L">${x ? stopLabel(x) : ""}</div><div class="rail L">${x ? "<i></i>" : ""}</div><div class="tie${x && y ? " pair" : ""}"></div>
+         <div class="rail R${two ? "" : " none"}">${y ? "<i></i>" : ""}</div><div class="lbl R">${y ? stopLabel(y) : ""}</div>`).join("");
+    return `<div class="ladder" style="--a:${ROUTE[0]};--b:${ROUTE[1]}">${head}${body}</div>`;
+  }
+  async function showService(no) {
+    const svc = services[no]; if (!svc) return false;
+    const counts = svc.routes.map((r) => `${r.length} stops`).join(" · ");
+    const head = `<div class="svc-head"><span class="badge">${esc(no)}</span><div><h2>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>`;
+    // fade the MRT while a bus route is up, so the route reads first (railOpacity is the style's own, saved at start)
+    if (railOpacity !== undefined) map.setPaintProperty("rail-line", "line-opacity", 0.25);
+    const id = showCard(`${head}<p class="sub">Loading route…</p>`, () => {
+      map.getSource("bus-route").setData(fc([]));
+      if (railOpacity !== undefined) map.setPaintProperty("rail-line", "line-opacity", railOpacity);
+    });
+    let all;
+    try { all = await routes(); } catch { updateCard(id, `${head}<p class="sub">The route can't be loaded right now.</p>`); return true; }
+    if (!isOpen(id)) return true;   // another card opened while the routes downloaded
+    const shapes = all.features.filter((f) => f.properties.number === no);
+    const ends = new Set(svc.routes.flatMap((r) => [r[0], r.at(-1)]));
+    const routeStops = svc.routes.flatMap((codes, d) => codes.filter((c) => stops[c]).map((c) => pt([stops[c].lon, stops[c].lat], { code: c, name: stops[c].name, pattern: d, ...(ends.has(c) && { end: 1 }) })));
+    map.getSource("bus-route").setData(fc([...shapes, ...routeStops]));
+    updateCard(id, `${head}${diagram(svc)}`);
+    const b = new maplibregl.LngLatBounds(); routeStops.forEach((f) => b.extend(f.geometry.coordinates));
+    if (!b.isEmpty()) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
+    return true;
+  }
+
+  app.onClick("bus-live-3d", (f) => showService(f.properties.no));
+  app.onClick("bus-route-end", (f) => showStop(f.properties.code));
+  app.onClick("bus-live-dot", (f) => showService(f.properties.no));
+  app.onClick("bus-route-stop", (f) => showStop(f.properties.code));
+  app.onClick("bus-stop", (f) => showStop(f.properties.code));
+
+  const nearby = (c, r) => Object.values(stops).map((s) => ({ ...s, dist: metres(c, [s.lon, s.lat]) })).filter((s) => s.dist <= r).sort((a, b) => a.dist - b.dist);
+  function search(q) {
+    const k = q.replace(/^bus\s+/i, "").toUpperCase();
+    if (services[k]) return showService(k), true;
+    if (/^\d{5}$/.test(k) && stops[k]) return showStop(k);
+    const s = Object.values(stops).find((x) => x.name.toLowerCase().includes(q.toLowerCase()));
+    return s ? showStop(s.code) : false;
+  }
+  return { showStop, showService, nearby, search, count: () => live.size, suggestions: Object.keys(services).map((n) => "Bus " + n) };
+}

@@ -1,0 +1,11 @@
+{
+  "name": "sg-city-map",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/",
+    "build:rail": "node tools/build-rail.mjs"
+  }
+}

@@ -1,0 +1,108 @@
+// Small SG: Singapore at a tilt, with its MRT and LRT, every bus route and stop with live arrivals, and the planes
+// overhead. The basemap and 3D buildings are OpenFreeMap (OpenStreetMap); each layer lives in its own module.
+import { initRail } from "./rail.js";
+import { initBus } from "./bus.js";
+import { initPlanes } from "./planes.js";
+import { initWeather } from "./weather.js";
+import { loadSprites } from "./sprites.js";
+import { showCard, esc } from "./ui.js";
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [103.8515, 1.2905], zoom: 14.2, pitch: 55, bearing: -25,
+  minZoom: 3,   // low enough to follow a flight route to where it goes
+  attributionControl: { compact: true, customAttribution: "Rail © OpenStreetMap · Buses: LTA DataMall via busrouter.sg · Planes: adsb.lol, adsb.fi, adsbdb · Weather: NEA via data.gov.sg (Open Data Licence), Open-Meteo" },
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
+map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
+
+// layers register their click handlers here; a click goes to the first registered layer under the pointer
+// (planes before trains before stations before bus stops), so one click never opens two cards
+const handlers = [];
+const app = { groups: { buildings: ["building-3d"] }, onClick: (layer, fn) => handlers.push({ layer, fn }) };
+window.smallsg = { map, app };   // for poking at from the console
+const hit = (point) => {
+  const box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
+  for (const h of handlers) {
+    if (!map.getLayer(h.layer) || map.getLayoutProperty(h.layer, "visibility") === "none") continue;
+    const f = map.queryRenderedFeatures(box, { layers: [h.layer] })[0];
+    if (f) return { h, f };
+  }
+};
+map.on("click", (e) => { const r = hit(e.point); if (r) r.h.fn(r.f); });
+map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "pointer" : ""; });
+
+map.on("load", async () => {
+  // the Blender-rendered trains and buses; without them vehicles are drawn as dots
+  // weather first: its radar and colour fields lie on the ground, under everything else
+  try { app.weather = initWeather(map, app); } catch (e) { console.error("weather", e); }
+  const sprites = await loadSprites(map).catch((e) => (console.error("sprites", e), null));
+  // planes register first so they win clicks over what's underneath; each layer starts on its own
+  const results = await Promise.allSettled([
+    Promise.resolve().then(() => (app.planes = initPlanes(map, app))),
+    // bus after rail: its layers slot in between the rail lines and the stations
+    initRail(map, app, sprites).then((r) => (app.rail = r)).finally(() => initBus(map, app, sprites).then((b) => (app.bus = b))),
+  ]);
+  results.filter((r) => r.status === "rejected").forEach((r) => console.error(r.reason));
+  app.weather?.raise();
+  document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
+  applyToggles();
+});
+
+// ---- layer switches ----
+function applyToggles() {
+  for (const box of document.querySelectorAll("[data-group]"))
+    for (const id of app.groups[box.dataset.group] || []) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", box.checked ? "visible" : "none");
+}
+document.querySelector(".toggles").addEventListener("change", applyToggles);
+
+// ---- search: a bus number, a 5-digit stop code, a station name or code, or a stop name ----
+document.getElementById("search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = document.getElementById("q").value.trim();
+  if (!q) return;
+  const busLike = /^(bus\s+)?\d{1,5}[A-Z]?$/i.test(q);   // "190", "Bus 961M", stop code "08057"
+  const found = busLike ? app.bus?.search(q) : app.rail?.search(q) || app.bus?.search(q);
+  if (!found) showCard(`<h2>Nothing found</h2><p class="sub">No station, bus service or stop matches “${esc(q)}”.</p>`);
+});
+
+// ---- links inside cards and the legend ----
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-stop],[data-service],[data-station],[data-line]");
+  if (!t) return;
+  if (t.dataset.stop) app.bus?.showStop(t.dataset.stop);
+  else if (t.dataset.service) app.bus?.showService(t.dataset.service);
+  else if (t.dataset.station) app.rail?.showStation(+t.dataset.station);
+  else if (t.dataset.line) app.rail?.showLine(t.dataset.line);
+});
+
+// ---- status line: Singapore time, the weather, what's moving ----
+const sgTime = () => new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" });
+setInterval(() => {
+  document.getElementById("clock").textContent = sgTime() + " SGT";
+  const n = (k) => app[k]?.count() ?? 0;
+  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)`;
+}, 1000);
+
+const WMO = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm, hail", 99: "thunderstorm, hail" };
+async function weather() {
+  try {
+    const c = (await fetch("https://api.open-meteo.com/v1/forecast?latitude=1.3521&longitude=103.8198&current=temperature_2m,relative_humidity_2m,precipitation,weather_code&timezone=Asia%2FSingapore").then((r) => r.json())).current;
+    document.getElementById("weather").textContent = `${Math.round(c.temperature_2m)}°C · ${WMO[c.weather_code] ?? "—"} · ${c.relative_humidity_2m}% humidity${c.precipitation ? ` · ${c.precipitation} mm rain` : ""}`;
+  } catch { document.getElementById("weather").textContent = ""; }
+}
+weather(); setInterval(weather, 10 * 60000);
+
+document.getElementById("about-btn").addEventListener("click", () => showCard(`<h2>About Small SG</h2>
+  <p>A live map of Singapore, after <a href="https://smallsf.com" target="_blank" rel="noopener">Small SF</a>.</p>
+  <h3>Live</h3><ul>
+    <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg).</li>
+    <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>
+    <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
+    <li><b>Weather in the status line</b>: Open-Meteo.</li></ul>
+  <h3>Static</h3><ul>
+    <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
+    <li><b>Bus routes and stops</b>: cheeaun/sgbusdata (MIT), from LTA DataMall.</li>
+    <li><b>Basemap and 3D buildings</b>: OpenFreeMap, OpenMapTiles, © OpenStreetMap contributors.</li></ul>
+  <h3>Simulated</h3><p>The <b>trains</b> are simulated. Singapore publishes no live train positions, so trains run evenly spaced at a typical speed and headway from 5:30 am to 12:30 am.</p>`));

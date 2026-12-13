@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Small SG</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23d42e12'/></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+</head>
+<body>
+  <div id="map"></div>
+
+  <header class="bar">
+    <strong class="brand">Small SG</strong>
+    <form id="search" autocomplete="off">
+      <input id="q" list="suggest" placeholder="MRT station, bus no. or stop code" aria-label="Search">
+      <datalist id="suggest"></datalist>
+    </form>
+    <div class="toggles" role="group" aria-label="Layers">
+      <label><input type="checkbox" data-group="rail" checked> MRT/LRT</label>
+      <label><input type="checkbox" data-group="trains" checked> Trains</label>
+      <label><input type="checkbox" data-group="bus" checked> Bus stops</label>
+      <label><input type="checkbox" data-group="planes" checked> Planes</label>
+      <label><input type="checkbox" data-group="buildings" checked> 3D</label>
+    </div>
+  </header>
+
+  <section id="legend" aria-label="Rail lines"></section>
+
+  <nav id="wx" aria-label="Weather layers">
+    <button data-wx="wind" aria-pressed="true">Wind</button>
+    <button data-wx="rain" aria-pressed="true">Rain radar</button>
+    <button data-wx="temp" aria-pressed="false">Temperature</button>
+    <button data-wx="hum" aria-pressed="false">Humidity</button>
+    <div id="wx-legend" aria-label="Weather scales"></div>
+  </nav>
+
+  <div id="timeline" role="group" aria-label="Weather timeline">
+    <button id="wx-play" aria-label="Play">▶</button>
+    <span id="wx-when">Now</span>
+    <input id="wx-time" type="range" min="0" value="12" aria-label="Moment to show">
+    <span class="sub">3 h ago to now</span>
+  </div>
+
+  <aside id="card" hidden>
+    <button class="x" aria-label="Close">×</button>
+    <div class="body"></div>
+  </aside>
+
+  <footer class="status">
+    <span id="clock"></span>
+    <span id="weather"></span>
+    <span id="counts"></span>
+    <button id="about-btn" class="link">About the data</button>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

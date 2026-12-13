@@ -1,0 +1,136 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { metres, measure, along, project, trainDistances, deadReckon, greatCircle } from "../public/geo.js";
+
+test("metres: one degree of latitude is ~111 km", () => assert.ok(Math.abs(metres([103.8, 1], [103.8, 2]) - 111195) < 50));
+
+test("along: walks a polyline and clamps at its ends", () => {
+  const m = measure([[103.8, 1.3], [103.81, 1.3], [103.81, 1.31]]);
+  assert.deepEqual(along(m, -5), [103.8, 1.3]);
+  assert.deepEqual(along(m, m.length + 5), [103.81, 1.31]);
+  const mid = along(m, m.cum[1] / 2);
+  assert.ok(Math.abs(mid[0] - 103.805) < 1e-9 && mid[1] === 1.3);
+});
+
+test("trainDistances: evenly spaced, inside the line, both directions on a through line", () => {
+  const ts = trainDistances(10000, false, 10, 250, 1234);
+  assert.equal(ts.length, 8);   // 20 km round trip / 2.5 km spacing
+  assert.ok(ts.every((t) => t.d >= 0 && t.d <= 10000));
+  assert.equal(ts.filter((t) => t.dir === 1).length, 4);
+  const loop = trainDistances(10000, true, 10, 250, 99);
+  assert.equal(loop.length, 4);
+  assert.ok(loop.every((t) => t.dir === 1));
+});
+
+test("deadReckon: 1 h due north at 60 kt is one degree of latitude", () => {
+  const [lon, lat] = deadReckon(103.8, 1, 60, 0, 3600);
+  assert.ok(Math.abs(lon - 103.8) < 1e-9 && Math.abs(lat - 2) < 0.01);
+});
+
+test("greatCircle: ends at both airports and stays continuous across 180°", () => {
+  const sin = [103.994, 1.35], sfo = [-122.375, 37.619];
+  const path = greatCircle(sin, sfo);
+  assert.deepEqual(path[0].map((x) => +x.toFixed(6)), sin);
+  const end = path.at(-1);
+  assert.ok(Math.abs(((end[0] + 540) % 360) - 180 - sfo[0]) < 1e-6 && Math.abs(end[1] - sfo[1]) < 1e-6);
+  for (let i = 1; i < path.length; i++) assert.ok(Math.abs(path[i][0] - path[i - 1][0]) < 20);
+});
+
+import { bearing, screenSprite, ladder, onRoute } from "../public/geo.js";
+
+test("bearing: north, east, south-west", () => {
+  assert.ok(Math.abs(bearing([103.8, 1.3], [103.8, 1.4])) < 1e-9);
+  assert.ok(Math.abs(bearing([103.8, 1.3], [103.9, 1.3]) - 90) < 1e-6);
+  assert.ok(Math.abs(bearing([103.8, 1.3], [103.7, 1.2]) - 225) < 0.1);
+});
+
+test("screenSprite: the nearest frame plus the small turn that lines it up exactly", () => {
+  const s = Math.sin(35 * Math.PI / 180), check = (dx, dy) => {
+    const { frame, rot } = screenSprite(dx, dy), t = (frame * 22.5 * Math.PI) / 180;
+    const drawn = (Math.atan2(Math.sin(t), Math.cos(t) * s) * 180) / Math.PI + rot, want = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    assert.ok(Math.abs((((drawn - want) % 360) + 540) % 360 - 180) < 1e-9, `${dx},${dy}`);
+    assert.ok(Math.abs(rot) <= 17.5, `rot ${rot}`);
+  };
+  for (let a = 0; a < 360; a += 7) check(Math.sin((a * Math.PI) / 180), -Math.cos((a * Math.PI) / 180));
+  const frame = (dx, dy) => screenSprite(dx, dy).frame, s35 = Math.sin(35 * Math.PI / 180);
+  assert.deepEqual([frame(0, -1), frame(1, 0), frame(0, 1), frame(-1, 0)], [0, 4, 8, 12]);   // up, right, down, left
+  assert.equal(frame(1, -s35), 2);   // a 45 degree ground heading, squashed by the camera to ~60 degrees on screen
+  assert.deepEqual(screenSprite(0, -1), { frame: 0, rot: 0 });
+});
+
+test("onRoute: which way a bus goes comes from its stops, however the line was drawn", () => {
+  const kerb = 0.00008;   // ~9 m: each direction's stops sit on their own side of the road
+  const east = [[103.8, 1.3], [103.82, 1.3]], west = [...east].reverse();
+  const stopsEast = measure([[103.802, 1.3 - kerb], [103.81, 1.3 - kerb], [103.818, 1.3 - kerb]]);
+  assert.equal(onRoute(measure(east), stopsEast, [103.806, 1.29998]).dir, 1);
+  assert.equal(onRoute(measure(west), stopsEast, [103.806, 1.29998]).dir, -1);   // line drawn backwards
+  // out and back along the very same line: a bus on the way back is nearer the way-back stops across the road
+  const outBack = measure([[103.8, 1.3], [103.82, 1.3], [103.8, 1.3]]);
+  const stops = measure([[103.805, 1.3 - kerb], [103.815, 1.3 - kerb], [103.815, 1.3 + kerb], [103.805, 1.3 + kerb]]);
+  const back = onRoute(outBack, stops, [103.81, 1.30002]), out = onRoute(outBack, stops, [103.81, 1.29998]);
+  const way = (r) => Math.sign(along(outBack, r.along + 5 * r.dir)[0] - along(outBack, r.along)[0]);
+  assert.equal(way(back), -1); assert.equal(way(out), 1);
+  assert.ok(back.off < 3 && out.off < 3);
+});
+
+test("onRoute: where its route crosses itself, the pass that runs with its stops", () => {
+  // the line goes north through the junction first, later east through it; this bus is on the eastbound pass
+  const m = measure([[103.81, 1.29], [103.81, 1.31], [103.8, 1.31], [103.8, 1.3], [103.82, 1.3]]);
+  const s = measure([[103.805, 1.29992], [103.815, 1.29992]]);   // its stops, on the eastbound kerb
+  const r = onRoute(m, s, [103.80999, 1.30004]);   // 1 m from the northbound pass, 4 m from the eastbound
+  assert.ok(r.along > m.cum[3], `the eastbound pass: ${r.along}`);
+  assert.equal(r.dir, 1);
+});
+
+test("onRoute: a bus on its way to a stop is before it in calling order", () => {
+  // out and back over the same road, the way-back stops a metre nearer the bus than the way-out ones; it is coming
+  // to the second stop, so it is on the way out
+  const kerb = 0.00008, m = measure([[103.8, 1.3], [103.82, 1.3], [103.8, 1.3]]);
+  const s = measure([[103.805, 1.3 - kerb], [103.815, 1.3 - kerb], [103.815, 1.3 - kerb + 0.00001], [103.805, 1.3 - kerb + 0.00001]]);
+  const bus = [103.81, 1.29998];
+  assert.equal(onRoute(m, s, bus).dir, -1);           // with nothing to go on, the nearer stops: the way back
+  assert.equal(onRoute(m, s, bus, s.cum[1]).dir, 1);  // coming to the second stop: the way out
+});
+
+test("ladder: pairs facing stops, keeps one-sided stops in order, loses none", () => {
+  const dist = (x, y) => Math.abs(x - y);   // stops as positions along the street
+  const a = [0, 1, 2, 3, 5, 6], b = [0, 1.1, 2.9, 4, 6];  // a has 2 and 5 alone, b has 4 alone
+  const rows = ladder(a, b, dist, 0.5);
+  assert.deepEqual(rows, [[0, 0], [1, 1.1], [2, null], [3, 2.9], [null, 4], [5, null], [6, 6]]);
+  assert.deepEqual(rows.map((r) => r[0]).filter((x) => x != null), a);
+  assert.deepEqual(rows.map((r) => r[1]).filter((x) => x != null), b);
+  assert.deepEqual(ladder([0, 1, 2], [], dist, 0.5), [[0, null], [1, null], [2, null]]);   // a loop service: one side only
+});
+
+test("project: how far along, and how far off, the line a point is", () => {
+  const m = measure([[103.8, 1.3], [103.81, 1.3], [103.82, 1.3]]);
+  const on = project(m, [103.81, 1.3]), off = project(m, [103.82, 1.31]);
+  assert.ok(Math.abs(on.along - m.cum[1]) < 1e-6 && on.off < 1e-6);
+  assert.ok(Math.abs(off.along - m.length) < 1e-6 && Math.abs(off.off - 1112) < 5);
+});
+
+test("project: the nearest point on the line, not just the nearest vertex", () => {
+  const m = measure([[103.8, 1.3], [103.82, 1.3]]);   // one 2.2 km segment
+  const mid = project(m, [103.81, 1.3001]);
+  assert.ok(Math.abs(mid.along - m.length / 2) < 1, `along ${mid.along}`);
+  assert.ok(Math.abs(mid.off - 11.1) < 0.5, `off ${mid.off}`);
+});
+
+test("trainDistances: a zero-length path runs no trains", () => assert.deepEqual(trainDistances(0, false, 10, 300, 5), []));
+
+import { idw, ramp } from "../public/geo.js";
+
+test("idw: a station's own spot is its reading, between two it blends, nearer counts more", () => {
+  const st = [{ lon: 103.8, lat: 1.3, v: 26 }, { lon: 103.9, lat: 1.3, v: 32 }];
+  assert.equal(idw(st, "v", 103.8, 1.3), 26);
+  assert.ok(Math.abs(idw(st, "v", 103.85, 1.3) - 29) < 1e-9);
+  assert.ok(idw(st, "v", 103.82, 1.3) < 29);
+  assert.equal(idw([{ lon: 103.8, lat: 1.3 }], "v", 103.8, 1.3), null);   // nobody reporting
+});
+
+test("ramp: colour between stops, clamped at the ends", () => {
+  const stops = [[0, "#000000"], [10, "#ff8800"]];
+  assert.deepEqual(ramp(stops, 5), [128, 68, 0]);
+  assert.deepEqual(ramp(stops, -3), [0, 0, 0]);
+  assert.deepEqual(ramp(stops, 99), [255, 136, 0]);
+});
