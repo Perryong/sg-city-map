@@ -86,7 +86,7 @@ const sgTime = () => new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Si
 setInterval(() => {
   document.getElementById("clock").textContent = sgTime() + " SGT";
   const n = (k) => app[k]?.count() ?? 0;
-  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)`;
+  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains · ${app.bus?.fleet() ?? 0} buses (simulated)`;
 }, 1000);
 
 const WMO = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm, hail", 99: "thunderstorm, hail" };

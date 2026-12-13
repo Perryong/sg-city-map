@@ -1,7 +1,7 @@
 // Buses: every stop and service route from cheeaun/sgbusdata (data.busrouter.sg, MIT, built from LTA DataMall),
 // and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
-import { metres, measure, along, onRoute, screenSprite, ladder } from "./geo.js";
+import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances } from "./geo.js";
 import { showCard, updateCard, isOpen, esc, fitPadding } from "./ui.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
@@ -33,6 +33,7 @@ export async function initBus(map, app, sprites) {
   map.addSource("bus-stops", { type: "geojson", data: fc(Object.values(stops).map((s) => pt([s.lon, s.lat], { code: s.code, name: s.name }))) });
   map.addSource("bus-route", { type: "geojson", data: fc([]) });
   map.addSource("bus-live", { type: "geojson", data: fc([]) });
+  map.addSource("bus-sim", { type: "geojson", data: fc([]) });
   const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 12, a, 17, b];
   // stops under the rail lines; a chosen route over them, under the stations
   const before = map.getLayer("rail-casing") ? "rail-casing" : undefined, routeBefore = map.getLayer("rail-station") ? "rail-station" : undefined;
@@ -46,6 +47,11 @@ export async function initBus(map, app, sprites) {
     paint: { "text-color": ROUTE[0], "text-halo-color": "#fff", "text-halo-width": 1.8 } });
   map.addLayer({ id: "bus-stop", type: "circle", source: "bus-stops", minzoom: 14.5, paint: { "circle-color": "#fff", "circle-radius": z(2, 5.5), "circle-stroke-color": "#1a9b4b", "circle-stroke-width": 1.6 } }, before);
   map.addLayer({ id: "bus-stop-label", type: "symbol", source: "bus-stops", minzoom: 16.5, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1], "text-anchor": "top" }, paint: { "text-color": "#14532d", "text-halo-color": "#fff", "text-halo-width": 1.4 } }, before);
+  // the simulated fleet, under the live buses: small dots out of town, the rendered bus (no number) zoomed in
+  map.addLayer({ id: "bus-sim-dot", type: "circle", source: "bus-sim", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 1.4, 13, 3.5], "circle-stroke-color": "#fff", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0.4, 13, 1] } });
+  if (sprites) map.addLayer({ id: "bus-sim-3d", type: "symbol", source: "bus-sim", minzoom: 13,
+    layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y" } });
+  app.groups.buses = ["bus-sim-dot", "bus-sim-3d"];
   map.addLayer({ id: "bus-live-dot", type: "circle", source: "bus-live", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": z(9, 13), "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   map.addLayer({ id: "bus-live-no", type: "symbol", source: "bus-live", ...(sprites && { maxzoom: 13 }), layout: { "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": z(9, 12), "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
   // zoomed in, each bus is the Blender-rendered double-decker, turned the way it is going, with its number over it
@@ -88,6 +94,36 @@ export async function initBus(map, app, sprites) {
   };
   setInterval(() => { if (live.size) drawLive(); }, 100);
   const clearLive = () => { live.clear(); drawLive(); };
+
+  // ---- the whole city's buses, simulated ----
+  // LTA publishes no feed of every bus's position (only the next few buses per stop), so, like the trains, every
+  // service direction gets buses evenly spaced at a typical headway and speed, on the same clock for every viewer.
+  // ponytail: one speed and headway for all 802 directions; per-service frequencies (LTA BusServices) if it matters
+  const SIM = { speed: 5, headway: 600 };   // 18 km/h including stops and lights; a bus every 10 min
+  let fleet = [], simCount = 0;
+  routes().then((all) => {
+    fleet = all.features.map((f, i) => ({ no: f.properties.number, m: measure(f.geometry.coordinates), seed: i * 137 })).filter((r) => r.m.length > 500);
+  }).catch(() => {});
+  const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };   // 5:30 am to 12:30 am SGT
+  function simTick() {
+    const now = Date.now(), t = now / 1000, out = [];
+    if (fleet.length && running(now) && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none") {
+      // only the buses on screen go to the map (a margin so none pop in at the edges); all of them are counted
+      const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.1, padY = (b.getNorth() - b.getSouth()) * 0.1;
+      const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY, near = map.getZoom() >= 13;
+      simCount = 0;
+      for (const r of fleet) for (const { d } of trainDistances(r.m.length, true, SIM.speed, SIM.headway, t + r.seed)) {
+        simCount++;
+        const c = along(r.m, d);
+        if (c[0] < W || c[0] > E || c[1] < S || c[1] > N) continue;
+        const properties = { no: r.no };
+        if (near && sprites) { const p = map.project(along(r.m, d - 8)), q = map.project(along(r.m, d + 8)), { frame, rot } = screenSprite(q.x - p.x, q.y - p.y); properties.img = `bus-${frame}`; properties.rot = rot; }
+        out.push(pt(c, properties));
+      }
+    } else simCount = 0;
+    map.getSource("bus-sim").setData(fc(out));
+  }
+  setInterval(simTick, 200);
 
   // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
   const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
@@ -179,6 +215,8 @@ export async function initBus(map, app, sprites) {
   app.onClick("bus-live-3d", (f) => showService(f.properties.no));
   app.onClick("bus-route-end", (f) => showStop(f.properties.code));
   app.onClick("bus-live-dot", (f) => showService(f.properties.no));
+  app.onClick("bus-sim-3d", (f) => showService(f.properties.no));
+  app.onClick("bus-sim-dot", (f) => showService(f.properties.no));
   app.onClick("bus-route-stop", (f) => showStop(f.properties.code));
   app.onClick("bus-stop", (f) => showStop(f.properties.code));
 
@@ -190,5 +228,5 @@ export async function initBus(map, app, sprites) {
     const s = Object.values(stops).find((x) => x.name.toLowerCase().includes(q.toLowerCase()));
     return s ? showStop(s.code) : false;
   }
-  return { showStop, showService, nearby, search, count: () => live.size, suggestions: Object.keys(services).map((n) => "Bus " + n) };
+  return { showStop, showService, nearby, search, count: () => live.size, fleet: () => simCount, suggestions: Object.keys(services).map((n) => "Bus " + n) };
 }
