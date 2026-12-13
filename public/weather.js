@@ -1,0 +1,256 @@
+// Weather from NEA (data.gov.sg, Singapore Open Data Licence): the rain radar every 5 min, and wind, temperature and
+// humidity from its ~17 weather stations every minute. Each is a layer on the map, switched by the pills on the left;
+// the timeline steps back through the last 3 hours.
+import { idw, ramp } from "./geo.js";
+import { showCard, esc } from "./ui.js";
+
+const API = "https://api-open.data.gov.sg/v2/real-time/api/";
+const STEP = 15 * 60000, STEPS = 12;                       // the timeline: every 15 min back to 3 h ago, then now
+const BOX = [103.58, 1.17, 104.1, 1.48];                   // what the colour fields cover: Singapore
+const GRID = [208, 124];                                   // field pixels across that box (~250 m each)
+const FIELD = [[BOX[0], BOX[3]], [BOX[2], BOX[3]], [BOX[2], BOX[1]], [BOX[0], BOX[1]]];
+const RADAR = [[103.342685, 1.97854], [104.602315, 1.97854], [104.602315, 0.719515], [103.342685, 0.719515]];   // NEA's 70 km radar
+const BLANK = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).toDataURL();   // one clear pixel: nothing to show
+
+// colour scales (value, colour); the legend draws the same stops
+export const SCALE = {
+  wind: { unit: "m/s", stops: [[0, "#253494"], [1, "#2c7fb8"], [2, "#1a9e8f"], [3.5, "#4daf4a"], [5, "#b8d335"], [7, "#f0a020"], [10, "#d7301f"], [15, "#a50f4f"]] },
+  temp: { unit: "°C", stops: [[24, "#2c7fb8"], [26, "#41b6c4"], [28, "#ffd84a"], [30, "#f68b2c"], [32, "#d7301f"], [34, "#a50f4f"]] },
+  hum: { unit: "%", stops: [[50, "#c9a35b"], [65, "#e9df9a"], [80, "#7fcdbb"], [90, "#2c7fb8"], [100, "#253494"]] },
+};
+const RAIN = ["#00c8e0", "#00e070", "#30c020", "#e8e800", "#ff9a00", "#ff2a00", "#c00060"];   // the radar's light → heavy
+const hex = (rgb) => "#" + rgb.map((c) => c.toString(16).padStart(2, "0")).join("");
+const sgtTime = (t) => new Date(t).toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "numeric", minute: "2-digit" });
+const sgtISO = (t) => new Date(t + 8 * 3.6e6).toISOString().slice(0, 19);   // the API's ?date= is Singapore time
+
+// data.gov.sg lets an anonymous visitor make about 4 requests at once, then one every ~2.5 s (more get 429, which the
+// browser reports as a CORS error). Every weather request waits its turn here. A request whose moment is no longer
+// wanted by the time its turn comes is dropped.
+// A refused request (the limit is shared with anything else from the same address) waits 3 s and tries again, twice.
+let tokens = 3, refilled = Date.now();
+let turn = Promise.resolve();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function get(path, wanted = () => true) {
+  const go = turn.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      tokens = Math.min(3, tokens + (Date.now() - refilled) / 2500); refilled = Date.now();
+      if (tokens < 1) { await sleep((1 - tokens) * 2500); tokens = 1; refilled = Date.now(); }
+      if (!wanted()) throw new Error("no longer wanted");
+      tokens -= 1;
+      try {
+        const r = await fetch(API + path);
+        if (!r.ok) throw new Error(`${path}: ${r.status}`);
+        return (await r.json()).data;
+      } catch (e) {
+        if (attempt === 2) throw e;
+        tokens = 0; await sleep(3000);
+      }
+    }
+  });
+  turn = go.catch(() => {});
+  return go;
+}
+
+// each station's readings at moment t (null = the latest), and when they were taken
+async function fetchStations(t, wanted) {
+  const q = t ? `?date=${sgtISO(t)}` : "";
+  const read = (path) => get(path + q, wanted).catch((e) => { if (!wanted()) throw e; return null; });
+  const [speed, dir, temp, hum] = await Promise.all(["wind-speed", "wind-direction", "air-temperature", "relative-humidity"].map(read));
+  const stations = new Map();
+  const add = (d, key, f = (v) => v) => {
+    if (!d) return;
+    for (const s of d.stations) if (!stations.has(s.id)) stations.set(s.id, { id: s.id, name: s.name, lon: s.location.longitude, lat: s.location.latitude });
+    for (const r of d.readings?.[0]?.data || []) { const s = stations.get(r.stationId); if (s && r.value != null) s[key] = f(r.value); }
+  };
+  add(speed, "wind", (v) => (/knot/i.test(speed.readingUnit) ? v * 0.514444 : v));
+  add(dir, "dir"); add(temp, "temp"); add(hum, "hum");
+  if (!stations.size) throw new Error("no station readings");
+  return { at: Date.parse(temp?.readings?.[0]?.timestamp || speed?.readings?.[0]?.timestamp || "") || t || Date.now(), stations: [...stations.values()] };
+}
+
+// the radar pictures since `from` (every 5 min, newest first in the feed), a page of 25 (2 h) per request
+async function fetchRadar(from) {
+  const frames = [];
+  for (let day = Date.now(); frames.length === 0 || frames.at(-1).at > from; day -= 864e5) {
+    let token = "";
+    do {
+      const d = await get(`weather-radar-images/70km?date=${sgtISO(day).slice(0, 10)}${token && `&paginationToken=${encodeURIComponent(token)}`}`);
+      for (const r of d.records || []) frames.push({ at: Date.parse(r.timestamp), url: r.image.url });
+      token = d.paginationToken;
+    } while (token && frames.at(-1)?.at > from);
+    if (Date.now() - day > 2 * 864e5) break;   // ponytail: two days back at most; the window is only 3 h
+  }
+  return frames.sort((a, b) => a.at - b.at);
+}
+
+export function initWeather(map, app) {
+  const on = { wind: true, rain: true, temp: false, hum: false };
+  const field = () => (on.temp ? "temp" : on.hum ? "hum" : null);   // temperature and humidity take turns: one colour field at a time
+  const fc = (features) => ({ type: "FeatureCollection", features });
+
+  // a wind arrow pointing up (the way the wind blows), recoloured per station
+  const c = document.createElement("canvas"); c.width = c.height = 40;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.beginPath(); g.moveTo(20, 2); g.lineTo(33, 22); g.lineTo(24, 20); g.lineTo(24, 38); g.lineTo(16, 38); g.lineTo(16, 20); g.lineTo(7, 22); g.closePath(); g.fill();
+  map.addImage("wx-arrow", g.getImageData(0, 0, 40, 40), { sdf: true, pixelRatio: 2 });
+
+  // the rain radar and the colour field are pictures laid on the ground, under everything else of ours
+  map.addSource("wx-rain", { type: "image", url: BLANK, coordinates: RADAR });
+  map.addSource("wx-field", { type: "image", url: BLANK, coordinates: FIELD });
+  map.addSource("wx-stations", { type: "geojson", data: fc([]) });
+  map.addLayer({ id: "wx-field", type: "raster", source: "wx-field", paint: { "raster-opacity": 0.42, "raster-fade-duration": 0, "raster-resampling": "linear" } });
+  map.addLayer({ id: "wx-rain", type: "raster", source: "wx-rain", paint: { "raster-opacity": 0.7, "raster-fade-duration": 0 } });
+  const reading = (key, fmt) => ({
+    id: `wx-${key}`, type: "symbol", source: "wx-stations", filter: ["has", key],
+    // above the station, clear of its wind arrow
+    layout: { "text-field": fmt, "text-font": ["Noto Sans Bold"], "text-size": 12, "text-offset": [0, -1.5], "text-allow-overlap": true },
+    paint: { "text-color": "#1d1b18", "text-halo-color": ["get", `${key}Col`], "text-halo-width": 3 },
+  });
+  map.addLayer({ ...reading("temp", ["concat", ["to-string", ["get", "temp"]], "°"]) });
+  map.addLayer({ ...reading("hum", ["concat", ["to-string", ["get", "hum"]], "%"]) });
+  map.addLayer({
+    id: "wx-wind", type: "symbol", source: "wx-stations", filter: ["all", ["has", "wind"], ["has", "dir"]],
+    layout: {
+      "icon-image": "wx-arrow", "icon-rotate": ["get", "to"], "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 9, ["interpolate", ["linear"], ["get", "wind"], 0, 0.9, 8, 1.5], 14, ["interpolate", ["linear"], ["get", "wind"], 0, 1.3, 8, 2.1]], "icon-allow-overlap": true, "icon-ignore-placement": true,
+      "text-field": ["concat", ["to-string", ["get", "windR"]], " m/s"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, 1.6], "text-allow-overlap": true,
+    },
+    paint: { "icon-color": ["get", "windCol"], "icon-halo-color": "#fff", "icon-halo-width": 1.5, "text-color": "#1d1b18", "text-halo-color": "#fff", "text-halo-width": 1.4 },
+  });
+  const LAYERS = { rain: ["wx-rain"], wind: ["wx-wind"], temp: ["wx-temp"], hum: ["wx-hum"] };
+
+  // ---- drawing a moment ----
+  let shown = null, shownKey = null;   // the station readings on the map, and which moment they are
+  const pictures = { "wx-rain": BLANK, "wx-field": BLANK };   // source -> the url it shows, so an unchanged picture isn't reloaded
+  const picture = (id, url, coordinates) => { if (pictures[id] !== url) { pictures[id] = url; map.getSource(id).updateImage({ url, coordinates }); } };
+  function drawStations(m, key) {
+    shown = m; shownKey = key;
+    map.getSource("wx-stations").setData(fc((m?.stations || []).map((s) => ({
+      type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+      properties: {
+        id: s.id,
+        ...(s.wind != null && { wind: s.wind, windR: Math.round(s.wind * 10) / 10, windCol: hex(ramp(SCALE.wind.stops, s.wind)) }),
+        ...(s.dir != null && { dir: s.dir, to: (s.dir + 180) % 360 }),   // reported as where it comes from; the arrow shows where it goes
+        ...(s.temp != null && { temp: s.temp, tempCol: hex(ramp(SCALE.temp.stops, s.temp)) }),
+        ...(s.hum != null && { hum: Math.round(s.hum), humCol: hex(ramp(SCALE.hum.stops, s.hum)) }),
+      },
+    }))));
+    drawField();
+  }
+  // the colour field between the stations: each pixel blended from the stations by distance, solid within ~3 km of a
+  // station and fading out by ~7 km, so it covers where there are readings rather than a box over Johor and the sea
+  // ponytail: plain inverse-distance blending, no terrain; enough for ~17 stations over a small island
+  const canvas = document.createElement("canvas"); [canvas.width, canvas.height] = GRID;
+  function drawField() {
+    const key = field();
+    if (!key || !shown) return picture("wx-field", BLANK, FIELD);
+    const ctx = canvas.getContext("2d"), img = ctx.createImageData(...GRID), [W, H] = GRID;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const lon = BOX[0] + ((x + 0.5) / W) * (BOX[2] - BOX[0]), lat = BOX[3] - ((y + 0.5) / H) * (BOX[3] - BOX[1]);
+      const v = idw(shown.stations, key, lon, lat);
+      if (v == null) continue;
+      let near = Infinity;
+      for (const s of shown.stations) if (s[key] != null) near = Math.min(near, Math.hypot(s.lon - lon, s.lat - lat) * 111);   // km
+      const [r, g2, b] = ramp(SCALE[key].stops, v), i = (y * W + x) * 4;
+      img.data[i] = r; img.data[i + 1] = g2; img.data[i + 2] = b; img.data[i + 3] = 255 * Math.max(0, Math.min(1, (7 - near) / 4));
+    }
+    ctx.putImageData(img, 0, 0);
+    picture("wx-field", canvas.toDataURL(), FIELD);
+  }
+
+  // ---- the pills, legends and timeline ----
+  const pills = [...document.querySelectorAll("#wx [data-wx]")], legend = document.getElementById("wx-legend");
+  const timeline = document.getElementById("timeline"), slider = document.getElementById("wx-time"), when = document.getElementById("wx-when"), play = document.getElementById("wx-play");
+  const scaleHTML = (title, colours, lo, hi) => `<div class="scale"><b>${title}</b><span class="ramp" style="background:linear-gradient(to right,${colours.join(",")})"></span><span class="ends"><span>${lo}</span><span>${hi}</span></span></div>`;
+  function applyPills() {
+    for (const p of pills) p.setAttribute("aria-pressed", on[p.dataset.wx]);
+    for (const [k, ids] of Object.entries(LAYERS)) for (const id of ids) map.setLayoutProperty(id, "visibility", on[k] ? "visible" : "none");
+    map.setLayoutProperty("wx-field", "visibility", field() ? "visible" : "none");
+    const s = (k, t) => scaleHTML(t, SCALE[k].stops.map(([, c]) => c), `${SCALE[k].stops[0][0]}`, `${SCALE[k].stops.at(-1)[0]} ${SCALE[k].unit}`);
+    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "");
+    legend.hidden = !legend.innerHTML;
+    timeline.hidden = !Object.values(on).some(Boolean);
+    drawField();
+  }
+  for (const p of pills) p.addEventListener("click", () => {
+    const k = p.dataset.wx;
+    on[k] = !on[k];
+    if (on[k] && k === "temp") on.hum = false;
+    if (on[k] && k === "hum") on.temp = false;
+    applyPills();
+  });
+
+  // moments: 0 = 3 h ago … STEPS = now. The radar frames for the whole window come in a few requests; station
+  // readings come per moment, so a past moment's are fetched when it is first shown and kept.
+  let radar = null, radarAt = 0;
+  const frames = () => {
+    if (!radar || Date.now() - radarAt > 5 * 60000) {
+      radarAt = Date.now();
+      radar = fetchRadar(Date.now() - (STEPS + 1) * STEP).catch((e) => { radar = null; throw e; });
+    }
+    return radar;
+  };
+  const pending = new Map(), done = new Map();   // moment ("now" or its time) -> readings on their way / in hand
+  const momentAt = (i) => (i === STEPS ? null : Math.floor(Date.now() / STEP) * STEP - (STEPS - i) * STEP);
+  let at = STEPS;
+  function show(i) {
+    at = i; slider.value = i;
+    const t = momentAt(i), key = t ?? "now", still = () => at === i, label = t ? sgtTime(t) : "Now";
+    when.textContent = label;
+    // rain: the radar picture at (or just before) that moment
+    const rain = frames().then((fs) => {
+      if (!still()) return;
+      const target = t ?? Date.now(), f = fs.filter((x) => x.at <= target + 60000).at(-1);
+      picture("wx-rain", f && target - f.at < 20 * 60000 ? f.url : BLANK, RADAR);
+    }).catch(() => {});
+    // station readings: the ones in hand straight away (now's are fetched fresh each time too); else clear the
+    // other moment's while these load
+    if (done.has(key)) { drawStations(done.get(key), key); if (!t) when.textContent = `Now · ${sgtTime(done.get(key).at)}`; }
+    if (!t || !done.has(key)) {
+      if (shownKey !== key) { drawStations(null, null); when.textContent = `${label} · readings loading…`; }
+      if (!pending.has(key)) pending.set(key, fetchStations(t, () => at === i).finally(() => pending.delete(key)));
+      pending.get(key).then((m) => {
+        done.set(key, m);
+        if (still()) { drawStations(m, key); when.textContent = t ? label : `Now · ${sgtTime(m.at)}`; }
+      }).catch(() => { if (still() && shownKey !== key) when.textContent = `${label} · readings unavailable`; });
+    }
+    return rain;
+  }
+  slider.max = STEPS;
+  slider.addEventListener("input", () => { stop(); show(+slider.value); });
+  let playing = 0;
+  const stop = () => { playing = 0; play.textContent = "▶"; play.setAttribute("aria-label", "Play"); };
+  play.addEventListener("click", async () => {
+    if (playing) return stop();
+    const run = (playing = Date.now());
+    play.textContent = "❚❚"; play.setAttribute("aria-label", "Pause");
+    // the rain animates at once; station readings fill in as NEA's request limit lets them
+    for (let i = at === STEPS ? 0 : at; i <= STEPS && playing === run; i++) {
+      await show(i);
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    if (playing === run) stop();
+  });
+  setInterval(() => { if (at === STEPS && !playing) show(STEPS); }, 60000);
+
+  applyPills();
+  show(STEPS);
+
+  // a station's card: what it read at the moment shown
+  function showStation(f) {
+    const s = shown?.stations.find((x) => x.id === f.properties.id); if (!s) return;
+    const row = (label, v) => (v == null ? "" : `<tr><td>${label}</td><td><b>${v}</b></td></tr>`);
+    const compass = (d) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(d / 45) % 8];
+    showCard(`<h2>${esc(s.name)}</h2><p class="sub">NEA weather station ${esc(s.id)} · ${sgtTime(shown.at)}</p><table>
+      ${row("Wind", s.wind != null ? `${s.wind.toFixed(1)} m/s${s.dir != null ? ` from the ${compass(s.dir)} (${s.dir}°)` : ""}` : null)}
+      ${row("Temperature", s.temp != null ? `${s.temp} °C` : null)}${row("Humidity", s.hum != null ? `${Math.round(s.hum)}%` : null)}</table>
+      <p class="note">Readings from NEA via data.gov.sg. The colour fields between stations are estimates, blended from the nearest stations.</p>`);
+  }
+  // once everything else is on the map: the station readings go on top, and their clicks come after vehicles'
+  return {
+    raise() {
+      for (const id of ["wx-temp", "wx-hum", "wx-wind"]) map.moveLayer(id);
+      for (const id of ["wx-wind", "wx-temp", "wx-hum"]) app.onClick(id, showStation);
+    },
+  };
+}

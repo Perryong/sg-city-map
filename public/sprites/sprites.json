@@ -1,0 +1,24 @@
+{
+ "elevation": 35,
+ "bus": {
+  "cell": 116,
+  "frames": 16,
+  "rows": [],
+  "pxPerMetre": 8
+ },
+ "train": {
+  "cell": 222,
+  "frames": 16,
+  "rows": [
+   "NSL",
+   "EWL",
+   "NEL",
+   "CCL",
+   "DTL",
+   "TEL",
+   "LRT",
+   "SE"
+  ],
+  "pxPerMetre": 3.0
+ }
+}

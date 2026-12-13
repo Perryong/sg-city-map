@@ -1,5 +1,45 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# sg-city-map
+# Small SG
 
-Created in [T3 Code](https://t3.codes).
+A live map of Singapore, after [Small SF](https://smallsf.com) (see `research/smallsf/REPORT.md`): a tilted 3D city with
+its MRT and LRT, every bus route and stop with live arrivals, and the planes overhead.
+
+```sh
+npm start          # http://localhost:8000  (Node 22+, no dependencies)
+npm test           # geometry checks
+npm run build:rail # refresh public/data/rail.json from OpenStreetMap
+blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender 4+/5)
+```
+
+## What's on the map
+
+| Layer | Source | Live? |
+|---|---|---|
+| MRT/LRT lines and 188 stations (codes, interchanges, nearby bus stops) | OpenStreetMap via Overpass, baked by `tools/build-rail.mjs` | static |
+| Trains and buses as little 3D vehicles (zoomed in) | modelled and rendered in Blender (`tools/vehicles.py`, run through the blender-mcp add-on): an MRT train in each line's colours and an LTA lush-green double-decker, 16 headings each, seen from the map's own 35° angle | — |
+| Trains on every line | simulated: evenly spaced at a typical headway and speed, 5:30 am to 12:30 am. Singapore publishes no live train positions | simulated |
+| Bus routes (both directions) and 5,200 stops | [cheeaun/sgbusdata](https://github.com/cheeaun/sgbusdata) (MIT, from LTA DataMall) | static |
+| Bus arrivals per stop, and where each incoming bus is now | arrivelah (LTA DataMall BusArrival), refreshed every 20 s | live |
+| Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
+| Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
+| Weather in the status line, and Singapore time | Open-Meteo | live |
+| Basemap and 3D buildings | OpenFreeMap (OpenMapTiles, © OpenStreetMap) | static |
+
+A bus service opens as a line diagram, after busrouter.sg: both directions side by side, with stops facing each other
+across the road on one row (LTA numbers them alike: 62129 faces 62121), and the route drawn on the map with a pin at each
+end. The weather pills on the left switch the rain radar, wind arrows and the temperature or humidity readings (with
+an estimated colour field between stations); the timeline steps back 3 hours in 15-minute steps. data.gov.sg allows an
+anonymous visitor about one request every 2.5 s, so the radar for the whole window comes in a few requests while a past
+moment's station readings take a few seconds to arrive. Click a station, stop, bus, train, plane or weather station for its card. Search takes a station name or code (`NE6`), a bus number
+(`190`) or a stop code (`08057`). The legend lists every line; click one for its stations in order.
+
+## Layout
+
+- `server.mjs`: serves `public/`, relays ADS-B (those feeds block browser calls) with a 5 s shared cache
+- `public/app.js`: map, search, layer switches, click routing, status line
+- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`: one module per layer
+- `public/sprites.js`: cuts the Blender sprite sheets into map images and sizes them by zoom
+- `public/geo.js`: distances, bearings, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, sprite frames
+  and turns from the on-screen direction of travel, putting a live bus on its road (which way it is going comes from
+  its stops, then from how it moves), the two-direction stop diagram (tested in `test/`)

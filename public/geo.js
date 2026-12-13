@@ -1,0 +1,175 @@
+// Small geometry helpers shared by the layers. Coordinates are [lon, lat].
+const R = 6371008.8, RAD = Math.PI / 180;
+
+export function metres(a, b) {
+  const x = (b[0] - a[0]) * RAD * Math.cos(((a[1] + b[1]) / 2) * RAD), y = (b[1] - a[1]) * RAD;
+  return Math.hypot(x, y) * R;
+}
+
+// a polyline with the distance to each vertex, for walking along it
+export function measure(coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + metres(coords[i - 1], coords[i]));
+  return { coords, cum, length: cum.at(-1) };
+}
+
+export function along(m, d) {
+  const { coords, cum } = m;
+  d = Math.max(0, Math.min(d, m.length));
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= d) lo = mid; else hi = mid; }
+  const t = (d - cum[lo]) / (cum[hi] - cum[lo] || 1), a = coords[lo], b = coords[hi];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+// The nearest point to p on segment i of the line (the last vertex alone when i is the last), kept between `from`
+// and `upTo` metres along: { along, off } in metres, or null when the segment lies outside that stretch.
+function onSegment(m, i, p, from, upTo) {
+  const k = Math.cos(p[1] * RAD) * RAD * R, xy = (c) => [(c[0] - p[0]) * k, (c[1] - p[1]) * RAD * R];   // metres, p at 0,0
+  const [ax, ay] = xy(m.coords[i]);
+  if (i === m.coords.length - 1) return m.cum[i] >= from && m.cum[i] <= upTo ? { along: m.cum[i], off: Math.hypot(ax, ay) } : null;
+  if (m.cum[i + 1] < from || m.cum[i] > upTo) return null;
+  const seg = m.cum[i + 1] - m.cum[i], lo = seg ? Math.max(0, (from - m.cum[i]) / seg) : 0, hi = seg ? Math.min(1, (upTo - m.cum[i]) / seg) : 1;
+  const [bx, by] = xy(m.coords[i + 1]), dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+  const t = Math.max(lo, Math.min(hi, len2 ? -(ax * dx + ay * dy) / len2 : 0));
+  return { along: m.cum[i] + seg * t, off: Math.hypot(ax + dx * t, ay + dy * t) };
+}
+
+// The nearest point to p on each segment of the line, in metres: { along, off, dx, dy } with (dx, dy) the way the
+// segment runs. `upTo` leaves out the line beyond that far along.
+function* segments(m, p, upTo = Infinity) {
+  const k = Math.cos(p[1] * RAD) * RAD * R, xy = (c) => [(c[0] - p[0]) * k, (c[1] - p[1]) * RAD * R];   // metres, p at 0,0
+  for (let i = 0; i < m.coords.length; i++) {
+    if (m.cum[i] > upTo) return;
+    const [ax, ay] = xy(m.coords[i]), last = i === m.coords.length - 1, seg = last ? 0 : m.cum[i + 1] - m.cum[i];
+    const [bx, by] = last ? [ax, ay] : xy(m.coords[i + 1]), dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const hi = seg ? Math.min(1, (upTo - m.cum[i]) / seg) : 0, t = len2 ? Math.max(0, Math.min(hi, -(ax * dx + ay * dy) / len2)) : 0;
+    yield { along: m.cum[i] + seg * t, off: Math.hypot(ax + dx * t, ay + dy * t), dx, dy };
+  }
+}
+
+// The nearest point on the line to p: how far along the line it is, and how far p is from it (to put a bus on its
+// road, order stations along a line, and tell which stations are on it at all), looking no further than `upTo`.
+export function project(m, p, upTo = Infinity) {
+  let best = { along: 0, off: Infinity };
+  for (const r of segments(m, p, upTo)) if (r.off < best.off) best = r;
+  return { along: best.along, off: best.off };
+}
+
+// A bus at p: where it is on its route line `m`, and which way along the line it is going (dir 1 or -1). Its stops
+// `s` (measured, in calling order; `upTo` = how far along them the stop it is coming to is) are the guide, because a
+// published line can be drawn either way round, run over the same road twice (out and back) or cross itself:
+// - the stretch of its stops it is on: the nearest, before the stop it is coming to, on its own side of the road
+// - of the passes of the line near the bus, the one running most nearly the way those stops run
+export function onRoute(m, s, p, upTo = Infinity) {
+  const sa = project(s, p, upTo).along, c = along(s, sa - 5), d = along(s, sa + 5), k = Math.cos(p[1] * RAD);
+  const ux = (d[0] - c[0]) * k, uy = d[1] - c[1], un = Math.hypot(ux, uy) || 1;
+  const near = [...segments(m, p)], closest = Math.min(...near.map((r) => r.off));
+  let best = null, bestCos = -1;
+  for (const r of near) {
+    if (r.off > closest + 15) continue;
+    const cos = (r.dx * ux + r.dy * uy) / ((Math.hypot(r.dx, r.dy) || 1) * un);   // segment metres vs stops' degrees: both just directions
+    if (Math.abs(cos) > bestCos + 1e-9 || (Math.abs(cos) > bestCos - 1e-9 && r.off < best.off)) { best = { ...r, dir: cos < 0 ? -1 : 1 }; bestCos = Math.abs(cos); }
+  }
+  return { along: best.along, off: best.off, dir: best.dir };
+}
+
+// Evenly spaced trains running a line at a steady speed. A loop runs one way round; an end-to-end line runs out and
+// back, so half the trains are heading each way. Same clock for everyone, so every viewer sees the same trains.
+export function trainDistances(length, loop, speed, headway, tSec) {
+  if (!(length > 0)) return [];
+  const cycle = loop ? length : 2 * length, n = Math.max(1, Math.floor(cycle / (speed * headway))), out = [];
+  for (let k = 0; k < n; k++) {
+    const d = (speed * tSec + (k * cycle) / n) % cycle;
+    out.push(d <= length ? { d, dir: 1 } : { d: cycle - d, dir: -1 });
+  }
+  return out;
+}
+
+// a plane carried on along its track at its ground speed (knots) for dt seconds
+export function deadReckon(lon, lat, gs, trk, dt) {
+  const dist = gs * 0.514444 * dt, t = trk * RAD;
+  return [lon + (dist * Math.sin(t)) / (R * Math.cos(lat * RAD)) / RAD, lat + (dist * Math.cos(t)) / R / RAD];
+}
+
+// great-circle path a → b; longitudes are unwrapped so a path across 180° draws as one line
+export function greatCircle(a, b, n = 64) {
+  const v = ([lon, lat]) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)];
+  const p = v(a), q = v(b), w = Math.acos(Math.min(1, Math.max(-1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2])));
+  if (w < 1e-9) return [a, b];
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const f = i / n, s1 = Math.sin((1 - f) * w) / Math.sin(w), s2 = Math.sin(f * w) / Math.sin(w);
+    const x = s1 * p[0] + s2 * q[0], y = s1 * p[1] + s2 * q[1], z = s1 * p[2] + s2 * q[2];
+    let lon = Math.atan2(y, x) / RAD;
+    const lat = Math.atan2(z, Math.hypot(x, y)) / RAD;
+    if (out.length) { const prev = out.at(-1)[0]; while (lon - prev > 180) lon -= 360; while (lon - prev < -180) lon += 360; }
+    out.push([lon, lat]);
+  }
+  return out;
+}
+
+// compass bearing a → b in degrees (0 = north, clockwise)
+export function bearing(a, b) {
+  const y = (b[1] - a[1]) * RAD, x = (b[0] - a[0]) * RAD * Math.cos(((a[1] + b[1]) / 2) * RAD);
+  return ((Math.atan2(x, y) / RAD) + 360) % 360;
+}
+
+// The sprite for a vehicle moving (dx, dy) on screen (pixels, y down): which of n frames, and how far to turn it (degrees
+// clockwise) to line it up exactly. Frame f is the vehicle turned f x 360/n degrees on the ground, seen by a camera
+// looking down `elev` degrees, so it shows on screen at atan2(sin t, sin(elev) cos t). Working from the real on-screen
+// direction keeps the sprite along its track whatever the map's pitch, bearing or perspective; the turn covers the
+// gap between frames (up to ~17 degrees where the camera squashes them most), small enough not to break the 3D look.
+const SHOWN = (elev, n) => Array.from({ length: n }, (_, f) => { const t = (f * 360 / n) * RAD; return Math.atan2(Math.sin(t), Math.sin(elev * RAD) * Math.cos(t)) / RAD; });
+const turn = (a) => ((((a % 360) + 540) % 360) - 180);
+export function screenSprite(dx, dy, elev = 35, n = 16) {
+  const want = Math.atan2(dx, -dy) / RAD, shown = SHOWN(elev, n);
+  let frame = 0;
+  shown.forEach((s, f) => { if (Math.abs(turn(want - s)) < Math.abs(turn(want - shown[frame]))) frame = f; });
+  return { frame, rot: turn(want - shown[frame]) + 0 };   // + 0: no -0
+}
+
+// A bus route's two directions side by side, like a line diagram: `a` in its travel order, `b` (the way back)
+// reversed so it runs the same way along the street. Stops across the road from each other (dist <= max) share a
+// row; a stop with no partner gets a row of its own, placed by whichever is nearer the row before.
+export function ladder(a, b, dist, max) {
+  const near = (x, y) => dist(x, y) <= max, rows = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && near(a[i], b[j])) { rows.push([a[i++], b[j++]]); continue; }
+    if (j >= b.length) { rows.push([a[i++], null]); continue; }
+    if (i >= a.length) { rows.push([null, b[j++]]); continue; }
+    const aAlone = a.slice(i + 1, i + 5).some((x) => near(x, b[j])), bAlone = b.slice(j + 1, j + 5).some((y) => near(a[i], y));
+    const prev = rows.length ? rows.at(-1)[0] ?? rows.at(-1)[1] : null;
+    const aFirst = aAlone !== bAlone ? aAlone : prev == null || dist(prev, a[i]) <= dist(prev, b[j]);
+    rows.push(aFirst ? [a[i++], null] : [null, b[j++]]);
+  }
+  return rows;
+}
+
+// ---- weather ----
+// A reading at (lon, lat) estimated from the stations that report `key`: each counts by 1 / distance², so a station's
+// own spot is its reading. null when none report.
+export function idw(stations, key, lon, lat) {
+  let sum = 0, wsum = 0;
+  for (const s of stations) {
+    if (s[key] == null) continue;
+    const d2 = ((s.lon - lon) * Math.cos(lat * RAD)) ** 2 + (s.lat - lat) ** 2;
+    if (d2 < 1e-12) return s[key];
+    sum += s[key] / d2; wsum += 1 / d2;
+  }
+  return wsum ? sum / wsum : null;
+}
+
+// the colour for v on a scale of [value, "#rrggbb"] stops (ascending), as [r, g, b]; clamped at both ends
+export function ramp(stops, v) {
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  if (v <= stops[0][0]) return rgb(stops[0][1]);
+  for (let i = 1; i < stops.length; i++) {
+    if (v <= stops[i][0]) {
+      const [a, ca] = stops[i - 1], [b, cb] = stops[i], t = (v - a) / (b - a), x = rgb(ca), y = rgb(cb);
+      return x.map((c, k) => Math.round(c + (y[k] - c) * t));
+    }
+  }
+  return rgb(stops.at(-1)[1]);
+}
