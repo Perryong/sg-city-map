@@ -36,10 +36,17 @@ moment's station readings take a few seconds to arrive. Click a station, stop, b
 
 ## Layout
 
-- `server.mjs`: serves `public/`, relays ADS-B (those feeds block browser calls) with a 5 s shared cache
+- `api/planes.js`: the ADS-B relay (those feeds block browser calls), at most one upstream request per 5 s; a Vercel
+  function when deployed
+- `server.mjs`: the local server: `public/` plus the relay
 - `public/app.js`: map, search, layer switches, click routing, status line
 - `public/rail.js`, `bus.js`, `planes.js`, `weather.js`: one module per layer
 - `public/sprites.js`: cuts the Blender sprite sheets into map images and sizes them by zoom
 - `public/geo.js`: distances, bearings, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, sprite frames
   and turns from the on-screen direction of travel, putting a live bus on its road (which way it is going comes from
   its stops, then from how it moves), the two-direction stop diagram (tested in `test/`)
+
+## Deploying
+
+On Vercel (`vercel deploy --prod`): `vercel.json` serves `public/` as static files and runs `api/planes.js` as a
+function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. Live at https://sg-city-map.vercel.app.

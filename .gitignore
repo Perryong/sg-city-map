@@ -3,3 +3,4 @@ node_modules/
 
 # smallsf.com's own scripts, captured for the reverse-engineering report: kept locally, not republished
 research/smallsf/client/
+.vercel
