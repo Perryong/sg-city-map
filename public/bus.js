@@ -1,7 +1,7 @@
 // Buses: every stop and service route from cheeaun/sgbusdata (data.busrouter.sg, MIT, built from LTA DataMall),
 // and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
-import { metres, measure, along, onRoute, screenSprite, ladder } from "./geo.js";
+import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances } from "./geo.js";
 import { showCard, updateCard, isOpen, esc, fitPadding } from "./ui.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
@@ -33,6 +33,7 @@ export async function initBus(map, app, sprites) {
   map.addSource("bus-stops", { type: "geojson", data: fc(Object.values(stops).map((s) => pt([s.lon, s.lat], { code: s.code, name: s.name }))) });
   map.addSource("bus-route", { type: "geojson", data: fc([]) });
   map.addSource("bus-live", { type: "geojson", data: fc([]) });
+  map.addSource("bus-sim", { type: "geojson", data: fc([]) });
   const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 12, a, 17, b];
   // stops under the rail lines; a chosen route over them, under the stations
   const before = map.getLayer("rail-casing") ? "rail-casing" : undefined, routeBefore = map.getLayer("rail-station") ? "rail-station" : undefined;
@@ -46,6 +47,11 @@ export async function initBus(map, app, sprites) {
     paint: { "text-color": ROUTE[0], "text-halo-color": "#fff", "text-halo-width": 1.8 } });
   map.addLayer({ id: "bus-stop", type: "circle", source: "bus-stops", minzoom: 14.5, paint: { "circle-color": "#fff", "circle-radius": z(2, 5.5), "circle-stroke-color": "#1a9b4b", "circle-stroke-width": 1.6 } }, before);
   map.addLayer({ id: "bus-stop-label", type: "symbol", source: "bus-stops", minzoom: 16.5, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1], "text-anchor": "top" }, paint: { "text-color": "#14532d", "text-halo-color": "#fff", "text-halo-width": 1.4 } }, before);
+  // the simulated fleet, under the live buses: small dots out of town, the rendered bus (no number) zoomed in
+  map.addLayer({ id: "bus-sim-dot", type: "circle", source: "bus-sim", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 1.4, 13, 3.5], "circle-stroke-color": "#fff", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0.4, 13, 1] } });
+  if (sprites) map.addLayer({ id: "bus-sim-3d", type: "symbol", source: "bus-sim", minzoom: 13,
+    layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y" } });
+  app.groups.buses = ["bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d"];
   map.addLayer({ id: "bus-live-dot", type: "circle", source: "bus-live", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": z(9, 13), "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   map.addLayer({ id: "bus-live-no", type: "symbol", source: "bus-live", ...(sprites && { maxzoom: 13 }), layout: { "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": z(9, 12), "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
   // zoomed in, each bus is the Blender-rendered double-decker, turned the way it is going, with its number over it
@@ -53,16 +59,18 @@ export async function initBus(map, app, sprites) {
     layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y",
       "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "bottom", "text-offset": [0, -1.4], "text-allow-overlap": true },
     paint: { "text-color": "#fff", "text-halo-color": "#1f5a20", "text-halo-width": 2.2 } });
-  app.groups.bus = ["bus-stop", "bus-stop-label", "bus-route-casing", "bus-route-line", "bus-route-stop", "bus-route-end", "bus-live-dot", "bus-live-no", "bus-live-3d"];
+  app.groups.bus = ["bus-stop", "bus-stop-label", "bus-route-casing", "bus-route-line", "bus-route-stop", "bus-route-end"];
 
   const railOpacity = map.getLayer("rail-line") ? map.getPaintProperty("rail-line", "line-opacity") : undefined;
 
-  // Live buses glide to their newest reported spot over 3 s. On their route (once the route lines are in) they glide
-  // along it and face along the road; otherwise in a straight line, facing the way they moved.
-  // service no -> { m, a0, a1, dir, t0 } on the route (a = metres along line m, dir = which way along it the bus is
-  // going), or { from, to, t0, way: [a, b] }
+  // Live buses glide to their newest reported spot (over 3 s for a clicked stop's buses, over the 20 s between polls
+  // for the ones around the view). On their route (once the route lines are in) they glide along it and face along
+  // the road; otherwise in a straight line, facing the way they moved.
+  // key ("s:" + service no for a clicked stop's next buses, "c:" + id around the view) -> { no, dur, seen, ... } and
+  // { m, a0, a1, dir, t0 } on the route (a = metres along line m, dir = which way along it the bus is going), or
+  // { from, to, t0, way: [a, b] }
   const live = new Map();
-  const lerp = (b) => Math.min(1, (Date.now() - b.t0) / 3000);
+  const lerp = (b) => Math.min(1, (Date.now() - b.t0) / b.dur);
   const alongNow = (b) => b.a0 + (b.a1 - b.a0) * lerp(b);
   const at = (b) => { if (b.m) return along(b.m, alongNow(b)); const f = lerp(b); return [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f]; };
   const way = (b) => { if (!b.m) return b.way; const a = alongNow(b); return [along(b.m, a - 8 * b.dir), along(b.m, a + 8 * b.dir)]; };
@@ -80,14 +88,104 @@ export async function initBus(map, app, sprites) {
     return lines.get(k);
   }
   const drawLive = () => {
-    map.getSource("bus-live").setData(fc([...live].map(([no, b]) => {
+    map.getSource("bus-live").setData(fc([...live.values()].map((b) => {
       const [w0, w1] = way(b), p = map.project(w0), q = map.project(w1);
       const { frame, rot } = screenSprite(q.x - p.x, q.y - p.y);
-      return pt(at(b), { no, img: `bus-${frame}`, rot });
+      return pt(at(b), { no: b.no, img: `bus-${frame}`, rot });
     })));
   };
   setInterval(() => { if (live.size) drawLive(); }, 100);
-  const clearLive = () => { live.clear(); drawLive(); };
+  const forget = (prefix) => { for (const k of live.keys()) if (k.startsWith(prefix)) live.delete(k); };
+  const clearLive = () => { forget("s:"); drawLive(); };
+  // bus `key` (service `no`, heading for stop `code`) was reported at p: glide it there over `dur` ms
+  function place(key, no, code, p, all, dur) {
+    const b = live.get(key), r = all && routeTo(all, no, code), on = r && onRoute(r.m, r.s, p, r.upTo), c = stops[code];
+    if (on && on.off < 60) {
+      // glide on from where it is drawn, unless that is far round the line (a route over the same road twice)
+      const same = b?.m === r.m && Math.abs(alongNow(b) - on.along) < metres(at(b), p) * 3 + 200, a0 = same ? alongNow(b) : on.along;
+      // which way it is going: the way it has moved along its road if it has (that settles it), else what it
+      // was going before, else the guess from its stops
+      const dir = same && Math.abs(on.along - a0) >= 30 ? Math.sign(on.along - a0) : same ? b.dir : on.dir;
+      live.set(key, { no, dur, seen: Date.now(), m: r.m, a0, a1: on.along, dir, t0: Date.now() });
+    } else {
+      // off its route (or no route): the way it moved since the last report, else towards this stop
+      const from = b ? at(b) : p, w = metres(from, p) > 5 ? [from, p] : b && !b.m ? b.way : [p, [c.lon, c.lat]];
+      live.set(key, { no, dur, seen: Date.now(), from, to: p, t0: Date.now(), way: w });
+    }
+  }
+
+  // ---- real buses around the view, zoomed in: every 20 s, where the incoming buses of the stops on screen are ----
+  // (LTA DataMall via /api/arrivals; LTA gives bus positions only per stop, so this is every bus heading for a stop
+  // in view, drawn up to 20 s behind as it glides between reports)
+  const CITY_ZOOM = 14;
+  let cityId = 0, polling = false, lastPoll = 0, cityState = "";   // cityState: "" | "on" | "down"
+  const cityOn = () => map.getZoom() >= CITY_ZOOM && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none";
+  async function pollCity() {
+    if (polling) return;
+    if (!cityOn()) { if (cityState) { forget("c:"); cityState = ""; drawLive(); } return; }
+    polling = true; lastPoll = Date.now();
+    try {
+      const b = map.getBounds(), c = map.getCenter(), mid = [c.lng, c.lat];
+      // the 150 stops nearest the middle of the view (a tilted view reaches far towards the horizon)
+      const codes = Object.values(stops).filter((s) => b.contains([s.lon, s.lat])).map((s) => [s.code, metres(mid, [s.lon, s.lat])])
+        .sort((x, y) => x[1] - y[1]).slice(0, 150).map((x) => x[0]).sort();
+      const [j, all] = await Promise.all([codes.length ? fetch("/api/arrivals?stops=" + codes.join(",")).then((r) => (r.ok ? r.json() : Promise.reject(r.status))) : { stops: {} }, routes().catch(() => null)]);
+      if (!cityOn()) return;
+      // one sighting per bus: the same service seen from several stops within 80 m is one bus
+      const sightings = [];
+      for (const [code, buses] of Object.entries(j.stops)) for (const x of buses) {
+        const p = [x.lng, x.lat];
+        if (!sightings.some((t) => t.no === x.no && metres(t.p, p) < 80)) sightings.push({ no: x.no, code, p });
+      }
+      // each keeps the identity of the nearest bus of its service already drawn (within 1 km), so it glides on
+      const free = new Set([...live.keys()].filter((k) => k.startsWith("c:")));
+      for (const t of sightings) {
+        let best = null, bd = 1000;
+        for (const k of free) { const x = live.get(k); if (x.no !== t.no) continue; const d = metres(at(x), t.p); if (d < bd) { bd = d; best = k; } }
+        const key = best || "c:" + ++cityId;
+        free.delete(key);
+        place(key, t.no, t.code, t.p, all, 20000);
+      }
+      // reported by no stop for 45 s: it has finished its trip or left the view
+      for (const k of free) if (Date.now() - live.get(k).seen > 45000) live.delete(k);
+      cityState = "on";
+      drawLive();
+    } catch { cityState = "down"; } finally { polling = false; }
+  }
+  setInterval(pollCity, 20000); pollCity();
+  map.on("moveend", () => { if (Date.now() - lastPoll > 4000 || !cityOn()) pollCity(); });
+  const cityCount = () => [...live.keys()].filter((k) => k.startsWith("c:")).length;
+
+  // ---- the whole city's buses, simulated ----
+  // LTA publishes no feed of every bus's position (only the next few buses per stop), so, like the trains, every
+  // service direction gets buses evenly spaced at a typical headway and speed, on the same clock for every viewer.
+  // ponytail: one speed and headway for all 802 directions; per-service frequencies (LTA BusServices) if it matters
+  const SIM = { speed: 5, headway: 600 };   // 18 km/h including stops and lights; a bus every 10 min
+  let fleet = [], simCount = 0;
+  routes().then((all) => {
+    fleet = all.features.map((f, i) => ({ no: f.properties.number, m: measure(f.geometry.coordinates), seed: i * 137 })).filter((r) => r.m.length > 500);
+  }).catch(() => {});
+  const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };   // 5:30 am to 12:30 am SGT
+  function simTick() {
+    const now = Date.now(), t = now / 1000, out = [];
+    // zoomed in, the real buses around the view take over
+    if (fleet.length && running(now) && map.getZoom() < CITY_ZOOM && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none") {
+      // only the buses on screen go to the map (a margin so none pop in at the edges); all of them are counted
+      const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.1, padY = (b.getNorth() - b.getSouth()) * 0.1;
+      const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY, near = map.getZoom() >= 13;
+      simCount = 0;
+      for (const r of fleet) for (const { d } of trainDistances(r.m.length, true, SIM.speed, SIM.headway, t + r.seed)) {
+        simCount++;
+        const c = along(r.m, d);
+        if (c[0] < W || c[0] > E || c[1] < S || c[1] > N) continue;
+        const properties = { no: r.no };
+        if (near && sprites) { const p = map.project(along(r.m, d - 8)), q = map.project(along(r.m, d + 8)), { frame, rot } = screenSprite(q.x - p.x, q.y - p.y); properties.img = `bus-${frame}`; properties.rot = rot; }
+        out.push(pt(c, properties));
+      }
+    } else simCount = 0;
+    map.getSource("bus-sim").setData(fc(out));
+  }
+  setInterval(simTick, 200);
 
   // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
   const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
@@ -109,23 +207,8 @@ export async function initBus(map, app, sprites) {
         const all = await routes().catch(() => null);   // the route lines, to put each bus on its road
         if (!alive) return;
         const seen = new Set();
-        for (const v of svc.filter((v) => v.next?.lat)) {
-          const p = [v.next.lng, v.next.lat], b = live.get(v.no), r = all && routeTo(all, v.no, code), on = r && onRoute(r.m, r.s, p, r.upTo);
-          if (on && on.off < 60) {
-            // glide on from where it is drawn, unless that is far round the line (a route over the same road twice)
-            const same = b?.m === r.m && Math.abs(alongNow(b) - on.along) < metres(at(b), p) * 3 + 200, a0 = same ? alongNow(b) : on.along;
-            // which way it is going: the way it has moved along its road if it has (that settles it), else what it
-            // was going before, else the guess from its stops
-            const dir = same && Math.abs(on.along - a0) >= 30 ? Math.sign(on.along - a0) : same ? b.dir : on.dir;
-            live.set(v.no, { m: r.m, a0, a1: on.along, dir, t0: Date.now() });
-          } else {
-            // off its route (or no route): the way it moved since the last report, else towards this stop
-            const from = b ? at(b) : p, w = metres(from, p) > 5 ? [from, p] : b && !b.m ? b.way : [p, [s.lon, s.lat]];
-            live.set(v.no, { from, to: p, t0: Date.now(), way: w });
-          }
-          seen.add(v.no);
-        }
-        for (const no of live.keys()) if (!seen.has(no)) live.delete(no);
+        for (const v of svc.filter((v) => v.next?.lat)) { place("s:" + v.no, v.no, code, [v.next.lng, v.next.lat], all, 3000); seen.add("s:" + v.no); }
+        for (const k of live.keys()) if (k.startsWith("s:") && !seen.has(k)) live.delete(k);
         drawLive();
       } catch { if (alive) updateCard(id, `${head}<p class="sub">Arrivals are unavailable right now.</p>`); }
       if (alive) timer = setTimeout(refresh, 20000);
@@ -179,6 +262,8 @@ export async function initBus(map, app, sprites) {
   app.onClick("bus-live-3d", (f) => showService(f.properties.no));
   app.onClick("bus-route-end", (f) => showStop(f.properties.code));
   app.onClick("bus-live-dot", (f) => showService(f.properties.no));
+  app.onClick("bus-sim-3d", (f) => showService(f.properties.no));
+  app.onClick("bus-sim-dot", (f) => showService(f.properties.no));
   app.onClick("bus-route-stop", (f) => showStop(f.properties.code));
   app.onClick("bus-stop", (f) => showStop(f.properties.code));
 
@@ -190,5 +275,7 @@ export async function initBus(map, app, sprites) {
     const s = Object.values(stops).find((x) => x.name.toLowerCase().includes(q.toLowerCase()));
     return s ? showStop(s.code) : false;
   }
-  return { showStop, showService, nearby, search, count: () => live.size, suggestions: Object.keys(services).map((n) => "Bus " + n) };
+  return { showStop, showService, nearby, search, count: () => live.size,
+    // the status line: real buses around the view zoomed in, the simulated fleet zoomed out
+    status: () => (cityState === "on" ? `${cityCount()} live buses in view` : cityState === "down" ? "live buses unavailable" : cityOn() ? "finding live buses…" : `${simCount} buses (simulated)`), suggestions: Object.keys(services).map((n) => "Bus " + n) };
 }

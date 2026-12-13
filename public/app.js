@@ -12,12 +12,10 @@ const map = new maplibregl.Map({
   style: "https://tiles.openfreemap.org/styles/liberty",
   center: [103.8515, 1.2905], zoom: 14.2, pitch: 55, bearing: -25,
   minZoom: 3,   // low enough to follow a flight route to where it goes
-  attributionControl: { compact: true, customAttribution: "Rail © OpenStreetMap · Buses: LTA DataMall via busrouter.sg · Planes: adsb.lol, adsb.fi, adsbdb · Weather: NEA via data.gov.sg (Open Data Licence), Open-Meteo" },
+  attributionControl: false,   // credits live in "About the data"; the footer keeps the OpenStreetMap notice its licence asks for
 });
 // the line list starts open only where there is room for it beside the weather pills
 document.getElementById("lines").open = innerHeight > 760;
-// keep the credits folded behind the (i) button so they don't cover the map
-map.once("load", () => { const a = document.querySelector(".maplibregl-ctrl-attrib"); a?.classList.remove("maplibregl-compact-show"); a?.removeAttribute("open"); });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
 
@@ -86,7 +84,7 @@ const sgTime = () => new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Si
 setInterval(() => {
   document.getElementById("clock").textContent = sgTime() + " SGT";
   const n = (k) => app[k]?.count() ?? 0;
-  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)`;
+  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}`;
 }, 1000);
 
 const WMO = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm, hail", 99: "thunderstorm, hail" };
@@ -101,12 +99,12 @@ weather(); setInterval(weather, 10 * 60000);
 document.getElementById("about-btn").addEventListener("click", () => showCard(`<h2>About Small SG</h2>
   <p>A live map of Singapore, after <a href="https://smallsf.com" target="_blank" rel="noopener">Small SF</a>.</p>
   <h3>Live</h3><ul>
-    <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg).</li>
+    <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg); zoomed in, the buses around the view come straight from LTA DataMall.</li>
     <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>
     <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
     <li><b>Weather in the status line</b>: Open-Meteo.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
-    <li><b>Bus routes and stops</b>: cheeaun/sgbusdata (MIT), from LTA DataMall.</li>
+    <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
     <li><b>Basemap and 3D buildings</b>: OpenFreeMap, OpenMapTiles, © OpenStreetMap contributors.</li></ul>
   <h3>Simulated</h3><p>The <b>trains</b> are simulated. Singapore publishes no live train positions, so trains run evenly spaced at a typical speed and headway from 5:30 am to 12:30 am.</p>`));

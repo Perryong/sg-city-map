@@ -1,9 +1,12 @@
-// Local server: static files from public/, plus /api/planes (the ADS-B relay in api/planes.js, which runs as a Vercel
-// function when deployed). Run: node server.mjs
+// Local server: static files from public/, plus /api/planes (the ADS-B relay in api/planes.js) and /api/arrivals (LTA bus
+// positions, api/arrivals.js), which run as Vercel functions when deployed. Run: node server.mjs (reads LTA_KEY from .env)
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import planes from "./api/planes.js";
+import arrivals from "./api/arrivals.js";
+
+try { process.loadEnvFile(); } catch {}   // .env is optional
 
 const PORT = +process.env.PORT || 8000;
 const ROOT = join(import.meta.dirname, "public");
@@ -13,6 +16,7 @@ http.createServer(async (req, res) => {
   try { path = decodeURIComponent(new URL(req.url, "http://x").pathname); }
   catch { res.writeHead(400); return res.end("bad request"); }   // a malformed %-escape must not take the server down
   if (path === "/api/planes") return planes(req, res);
+  if (path === "/api/arrivals") return arrivals(req, res);
   const file = normalize(join(ROOT, path.endsWith("/") ? path + "index.html" : path));
   if (!file.startsWith(ROOT + sep)) { res.writeHead(403); return res.end(); }
   try {

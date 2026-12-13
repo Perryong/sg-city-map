@@ -2,3 +2,4 @@ research
 tools
 test
 .playwright-mcp
+.env

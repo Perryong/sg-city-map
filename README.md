@@ -21,6 +21,8 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | Trains on every line | simulated: evenly spaced at a typical headway and speed, 5:30 am to 12:30 am. Singapore publishes no live train positions | simulated |
 | Bus routes (both directions) and 5,200 stops | LTA DataMall, via busrouter.sg | static |
 | Bus arrivals per stop, and where each incoming bus is now | arrivelah (LTA DataMall BusArrival), refreshed every 20 s | live |
+| Real buses around the view, zoomed in (zoom 14+), moving along their roads | LTA DataMall BusArrival for the 150 stops nearest the middle of the view, through `api/arrivals.js` (needs `LTA_KEY`), every 20 s | live |
+| Every bus in the city, zoomed out, moving along its route (about 4,200 at once) | simulated: each of the 802 route directions gets a bus every ~10 min at ~18 km/h, 5:30 am to 12:30 am, as LTA publishes no feed of all bus positions | simulated |
 | Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
 | Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
 | Weather in the status line, and Singapore time | Open-Meteo | live |
@@ -49,4 +51,6 @@ moment's station readings take a few seconds to arrive. Click a station, stop, b
 ## Deploying
 
 On Vercel (`vercel deploy --prod`): `vercel.json` serves `public/` as static files and runs `api/planes.js` as a
-function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. Live at https://sg-city-map.vercel.app.
+function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. `api/arrivals.js` (live buses) needs a free
+LTA DataMall key in the `LTA_KEY` environment variable: `vercel env add LTA_KEY production --sensitive` there, a
+`.env` file (`LTA_KEY=...`, gitignored) for `node server.mjs`. Live at https://sg-city-map.vercel.app.
