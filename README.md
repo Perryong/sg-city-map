@@ -19,7 +19,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | MRT/LRT lines and 188 stations (codes, interchanges, nearby bus stops) | OpenStreetMap via Overpass, baked by `tools/build-rail.mjs` | static |
 | Trains and buses as little 3D vehicles (zoomed in) | modelled and rendered in Blender (`tools/vehicles.py`, run through the blender-mcp add-on): an MRT train in each line's colours and an LTA lush-green double-decker, 16 headings each, seen from the map's own 35° angle | — |
 | Trains on every line | simulated: evenly spaced at a typical headway and speed, 5:30 am to 12:30 am. Singapore publishes no live train positions | simulated |
-| Bus routes (both directions) and 5,200 stops | [cheeaun/sgbusdata](https://github.com/cheeaun/sgbusdata) (MIT, from LTA DataMall) | static |
+| Bus routes (both directions) and 5,200 stops | LTA DataMall, via busrouter.sg | static |
 | Bus arrivals per stop, and where each incoming bus is now | arrivelah (LTA DataMall BusArrival), refreshed every 20 s | live |
 | Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
 | Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
