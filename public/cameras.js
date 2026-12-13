@@ -14,13 +14,14 @@ export function initCameras(map, app) {
   map.addLayer({ id: "camera-pin", type: "circle", source: "cameras", paint: { "circle-color": "#1d1b18", "circle-radius": z(3, 7), "circle-stroke-color": "#fff", "circle-stroke-width": z(1, 2) } });
   app.groups.cameras = ["camera-pin"];
 
-  let cams = new Map(), failed = false, open = null;   // open: { id, card } of the camera whose card is showing
-  const card = (c) => {
+  let cams = new Map(), failed = false, open = null;   // open: { c, card }: the camera whose card is showing, as last seen
+  // gone: the feed no longer lists this camera, so its last photo is shown as that, not as current
+  const card = (c, gone = false) => {
     const mins = Math.max(0, Math.round((Date.now() - c.t) / 60000)), when = sgt(c.t);
     return `<h2>Traffic camera ${esc(c.id)}</h2>
       <img class="photo" src="${esc(c.image)}" alt="Traffic camera ${esc(c.id)}, ${when}" width="1920" height="1080">
       <p class="sub">Taken ${when} SGT, ${mins ? `${mins} min ago` : "just now"}</p>
-      ${failed ? `<p class="note">Couldn't update the photo; showing the last one.</p>` : ""}
+      ${gone ? `<p class="note">This camera isn't reporting right now; showing its last photo.</p>` : failed ? `<p class="note">Couldn't update the photo; showing the last one.</p>` : ""}
       <p class="note">Traffic cameras: LTA via data.gov.sg (Singapore Open Data Licence)</p>`;
   };
   async function poll() {
@@ -31,14 +32,18 @@ export function initCameras(map, app) {
       cams = new Map(list.map((c) => [c.id, c])); failed = false;
       map.getSource("cameras").setData(fc(list.map((c) => ({ type: "Feature", properties: { id: c.id }, geometry: { type: "Point", coordinates: [c.lon, c.lat] } }))));
     } catch { failed = true; }   // keep the last pins
-    if (open && isOpen(open.card) && cams.has(open.id)) updateCard(open.card, card(cams.get(open.id)));
+    if (open && isOpen(open.card)) {
+      const now = cams.get(open.c.id);
+      if (now) open.c = now;
+      updateCard(open.card, card(open.c, !now));
+    }
   }
   poll(); setInterval(poll, 60000);
 
   app.onClick("camera-pin", (f) => {
     const c = cams.get(f.properties.id);
     if (!c) return;
-    open = { id: c.id, card: showCard(card(c), () => { open = null; }) };
+    open = { c, card: showCard(card(c), () => { open = null; }) };
     map.easeTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 14) });
   });
   return { count: () => cams.size };

@@ -147,3 +147,7 @@ test("cameraPoints: an empty or odd feed is no cameras", () => {
   assert.deepEqual(cameraPoints({}), []);
   assert.deepEqual(cameraPoints({ items: [] }), []);
 });
+test("cameraPoints: a camera with no readable time is skipped (its photo's age is unknown)", () => {
+  const cam = (id, timestamp) => ({ camera_id: id, image: "https://x/" + id + ".jpg", timestamp, location: { latitude: 1.3, longitude: 103.8 } });
+  assert.deepEqual(cameraPoints({ items: [{ cameras: [cam("1", "not a time"), cam("2", "2026-12-14T01:16:02+08:00")] }] }).map((c) => c.id), ["2"]);
+});
