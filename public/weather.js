@@ -135,7 +135,7 @@ export function initWeather(map, app) {
         ...(s.hum != null && { hum: Math.round(s.hum), humCol: hex(ramp(SCALE.hum.stops, s.hum)) }),
       },
     }))));
-    drawField();
+    drawField(); windGrid();
   }
   // the colour field between the stations: each pixel blended from the stations by distance, solid within ~3 km of a
   // station and fading out by ~7 km, so it covers where there are readings rather than a box over Johor and the sea
@@ -157,6 +157,68 @@ export function initWeather(map, app) {
     ctx.putImageData(img, 0, 0);
     picture("wx-field", canvas.toDataURL(), FIELD);
   }
+
+  // ---- wind as moving streaks (after BTOlab's weather map) ----
+  // The wind between stations, blended as east and north parts (so a calm between two opposite winds stays calm), on a
+  // coarse grid; ~1,500 particles drift with it across the view, each leaving a short fading trail coloured by speed.
+  // They move a steady few pixels a frame for each m/s at any zoom, so the flow reads the same zoomed in or out.
+  const UV = [52, 31];   // ~1 km cells over BOX
+  let uv = null;
+  function windGrid() {
+    const st = (shown?.stations || []).filter((x) => x.wind != null && x.dir != null)
+      .map((x) => ({ lon: x.lon, lat: x.lat, u: -Math.sin(x.dir * Math.PI / 180) * x.wind, v: -Math.cos(x.dir * Math.PI / 180) * x.wind }));   // dir is where it comes from
+    if (!st.length) return (uv = null);
+    uv = new Float32Array(UV[0] * UV[1] * 2);
+    for (let y = 0; y < UV[1]; y++) for (let x = 0; x < UV[0]; x++) {
+      const lon = BOX[0] + ((x + 0.5) / UV[0]) * (BOX[2] - BOX[0]), lat = BOX[3] - ((y + 0.5) / UV[1]) * (BOX[3] - BOX[1]), i = (y * UV[0] + x) * 2;
+      uv[i] = idw(st, "u", lon, lat); uv[i + 1] = idw(st, "v", lon, lat);
+    }
+  }
+  const windAt = (lon, lat) => {
+    const x = Math.floor(((lon - BOX[0]) / (BOX[2] - BOX[0])) * UV[0]), y = Math.floor(((BOX[3] - lat) / (BOX[3] - BOX[1])) * UV[1]);
+    if (!uv || x < 0 || y < 0 || x >= UV[0] || y >= UV[1]) return null;
+    const i = (y * UV[0] + x) * 2;
+    return [uv[i], uv[i + 1]];
+  };
+  const flow = Object.assign(document.createElement("canvas"), { className: "wx-flow" });
+  map.getCanvasContainer().after(flow);
+  const fctx = flow.getContext("2d"), dpr = devicePixelRatio || 1;
+  const fit = () => { const c = map.getCanvas(); flow.width = c.clientWidth * dpr; flow.height = c.clientHeight * dpr; fctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  fit(); map.on("resize", fit);
+  const wipe = () => fctx.clearRect(0, 0, flow.width, flow.height);
+  map.on("move", wipe);   // trails drawn for the old view would smear
+  const colours = SCALE.wind.stops.map(([v]) => [v, hex(ramp(SCALE.wind.stops, v))]);
+  const colourOf = (speed) => colours.reduce((c, [v, col]) => (speed >= v ? col : c), colours[0][1]);
+  const parts = Array.from({ length: 1500 }, () => ({ lon: 0, lat: 0, age: 999 }));
+  function spawn(p) {
+    const b = map.getBounds(), W = Math.max(BOX[0], b.getWest()), E = Math.min(BOX[2], b.getEast()), S = Math.max(BOX[1], b.getSouth()), N = Math.min(BOX[3], b.getNorth());
+    if (W >= E || S >= N) return false;
+    p.lon = W + Math.random() * (E - W); p.lat = S + Math.random() * (N - S); p.age = Math.random() * 60;
+    return true;
+  }
+  const still = matchMedia("(prefers-reduced-motion: reduce)");   // the arrows alone, for anyone who asked for less motion
+  let flowing = false;
+  (function frame() {
+    requestAnimationFrame(frame);
+    if (!on.wind || !uv || still.matches || document.hidden) { if (flowing) { wipe(); flowing = false; } return; }
+    flowing = true;
+    // fade what is there a little, then draw each particle's next step on top
+    fctx.globalCompositeOperation = "destination-in"; fctx.fillStyle = "rgba(0,0,0,0.96)"; fctx.fillRect(0, 0, flow.width, flow.height);
+    fctx.globalCompositeOperation = "source-over"; fctx.lineWidth = 1.2; fctx.lineCap = "round";
+    for (const p of parts) {
+      const w = p.age < 120 && windAt(p.lon, p.lat);
+      if (!w) { spawn(p); continue; }
+      const speed = Math.hypot(w[0], w[1]);
+      if (speed < 0.05) { p.age += 4; continue; }
+      const a = map.project([p.lon, p.lat]), k = Math.cos(p.lat * Math.PI / 180);
+      const b = map.project([p.lon + (w[0] / speed) * 1e-4 / k, p.lat + (w[1] / speed) * 1e-4]);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, step = 0.4 + speed * 0.5;   // px a frame
+      const nx = a.x + (dx / len) * step, ny = a.y + (dy / len) * step, to = map.unproject([nx, ny]);
+      fctx.strokeStyle = colourOf(speed);
+      fctx.beginPath(); fctx.moveTo(a.x, a.y); fctx.lineTo(nx, ny); fctx.stroke();
+      p.lon = to.lng; p.lat = to.lat; p.age++;
+    }
+  })();
 
   // ---- the pills, legends and timeline ----
   const pills = [...document.querySelectorAll("#wx [data-wx]")], legend = document.getElementById("wx-legend");

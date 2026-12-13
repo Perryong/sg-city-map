@@ -76,6 +76,7 @@ button.chip:hover { filter: brightness(1.15); }
 .maplibregl-ctrl-bottom-right { bottom: 92px; }
 
 /* weather: layer pills and their scales on the left, a timeline above the status line (after Singapore 3D's weather map) */
+.wx-flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #wx { position: fixed; top: 76px; left: 10px; display: grid; gap: 6px; justify-items: start; }
 #wx [data-wx] {
   padding: 6px 13px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); color: var(--ink);
