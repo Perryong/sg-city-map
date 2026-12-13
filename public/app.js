@@ -14,6 +14,10 @@ const map = new maplibregl.Map({
   minZoom: 3,   // low enough to follow a flight route to where it goes
   attributionControl: { compact: true, customAttribution: "Rail © OpenStreetMap · Buses: LTA DataMall via busrouter.sg · Planes: adsb.lol, adsb.fi, adsbdb · Weather: NEA via data.gov.sg (Open Data Licence), Open-Meteo" },
 });
+// the line list starts open only where there is room for it beside the weather pills
+document.getElementById("lines").open = innerHeight > 760;
+// keep the credits folded behind the (i) button so they don't cover the map
+map.once("load", () => { const a = document.querySelector(".maplibregl-ctrl-attrib"); a?.classList.remove("maplibregl-compact-show"); a?.removeAttribute("open"); });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
 

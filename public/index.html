@@ -27,7 +27,7 @@
     </div>
   </header>
 
-  <section id="legend" aria-label="Rail lines"></section>
+  <details id="lines"><summary>Rail lines</summary><section id="legend" aria-label="Rail lines"></section></details>
 
   <nav id="wx" aria-label="Weather layers">
     <button data-wx="wind" aria-pressed="true">Wind</button>
@@ -38,14 +38,14 @@
   </nav>
 
   <div id="timeline" role="group" aria-label="Weather timeline">
-    <button id="wx-play" aria-label="Play">▶</button>
+    <button id="wx-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg></button>
     <span id="wx-when">Now</span>
     <input id="wx-time" type="range" min="0" value="12" aria-label="Moment to show">
     <span class="sub">3 h ago to now</span>
   </div>
 
   <aside id="card" hidden>
-    <button class="x" aria-label="Close">×</button>
+    <button class="x" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
     <div class="body"></div>
   </aside>
 

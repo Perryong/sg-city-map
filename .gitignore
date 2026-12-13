@@ -4,3 +4,10 @@ node_modules/
 # smallsf.com's own scripts, captured for the reverse-engineering report: kept locally, not republished
 research/smallsf/client/
 .vercel
+
+# design-taste-frontend skill: 39 MB, pinned in skills-lock.json; reinstall with
+#   npx skills add Leonxlnx/taste-skill --skill design-taste-frontend
+.claude/skills/design-taste-frontend/
+# local-only Claude Code and Impeccable settings
+.claude/settings.local.json
+.impeccable/config.local.json

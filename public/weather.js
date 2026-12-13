@@ -219,11 +219,13 @@ export function initWeather(map, app) {
   slider.max = STEPS;
   slider.addEventListener("input", () => { stop(); show(+slider.value); });
   let playing = 0;
-  const stop = () => { playing = 0; play.textContent = "▶"; play.setAttribute("aria-label", "Play"); };
+  const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg>';
+  const PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg>';
+  const stop = () => { playing = 0; play.innerHTML = PLAY; play.setAttribute("aria-label", "Play"); };
   play.addEventListener("click", async () => {
     if (playing) return stop();
     const run = (playing = Date.now());
-    play.textContent = "❚❚"; play.setAttribute("aria-label", "Pause");
+    play.innerHTML = PAUSE; play.setAttribute("aria-label", "Pause");
     // the rain animates at once; station readings fill in as NEA's request limit lets them
     for (let i = at === STEPS ? 0 : at; i <= STEPS && playing === run; i++) {
       await show(i);
