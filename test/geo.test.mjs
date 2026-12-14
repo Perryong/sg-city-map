@@ -320,6 +320,43 @@ test("sunAltitude: 13:00 SGT on 14 Dec 2026 is day, 20:30 SGT is night, a bad da
   }
 });
 
+import { headwayMinutes, busHeadways, frequencyBand } from "../public/geo.js";
+
+test("headwayMinutes: 09-10 is 9.5, a dash is null, 06-66 stays within 30, a single 12 is 12", () => {
+  assert.equal(headwayMinutes("09-10"), 9.5);
+  assert.equal(headwayMinutes("-"), null);
+  assert.equal(headwayMinutes("nope"), null);
+  const wide = headwayMinutes("06-66");
+  assert.equal(wide, 18);
+  assert.ok(wide <= 30);
+  assert.equal(headwayMinutes("12"), 12);
+  assert.equal(headwayMinutes("1"), 1);
+});
+
+test("busHeadways: two directions keep the shorter headway, in seconds, and a dash leaves the other", () => {
+  const got = busHeadways([
+    { ServiceNo: "10", Direction: 1, AM_Peak_Freq: "09-10", AM_Offpeak_Freq: "09-16", PM_Peak_Freq: "11-16", PM_Offpeak_Freq: "16-18" },
+    { ServiceNo: "10", Direction: 2, AM_Peak_Freq: "09-11", AM_Offpeak_Freq: "09-15", PM_Peak_Freq: "09-12", PM_Offpeak_Freq: "-" },
+  ]);
+  assert.equal(got["10"].amPeak, 9.5 * 60);
+  assert.equal(got["10"].amOff, 12 * 60);
+  assert.equal(got["10"].pmPeak, 10.5 * 60);
+  assert.equal(got["10"].pmOff, 17 * 60);
+  assert.deepEqual(busHeadways(null), {});
+});
+
+test("frequencyBand: Singapore bands, the start included and the end given to the next band", () => {
+  const at = (hm) => new Date(`2026-12-14T${hm}:00+08:00`);
+  assert.equal(frequencyBand(at("06:29")), "pmOff");
+  assert.equal(frequencyBand(at("06:30")), "amPeak");
+  assert.equal(frequencyBand(at("08:29")), "amPeak");
+  assert.equal(frequencyBand(at("08:30")), "amOff");
+  assert.equal(frequencyBand(at("16:59")), "amOff");
+  assert.equal(frequencyBand(at("17:00")), "pmPeak");
+  assert.equal(frequencyBand(at("18:59")), "pmPeak");
+  assert.equal(frequencyBand(at("19:00")), "pmOff");
+});
+
 test("taxiPositions: a Point geometry is ignored", () => {
   const got = taxiPositions({
     features: [{

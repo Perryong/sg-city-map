@@ -325,6 +325,60 @@ export function isNight(date) {
   return alt != null && alt < -0.833;
 }
 
+// "09-10" is 9.5 minutes. A single number is that many minutes.
+// "-" or anything else is null. Each end of a range is clamped to 2..30 before the average,
+// so "06-66" cannot become an hour.
+export function headwayMinutes(text) {
+  if (typeof text !== "string") return null;
+  const s = text.trim();
+  const one = /^(\d+)$/.exec(s);
+  if (one) return +one[1];
+  const range = /^(\d+)-(\d+)$/.exec(s);
+  if (!range) return null;
+  const clamp = (n) => Math.min(30, Math.max(2, n));
+  return (clamp(+range[1]) + clamp(+range[2])) / 2;
+}
+
+const FREQ_FIELDS = [
+  ["amPeak", "AM_Peak_Freq"],
+  ["amOff", "AM_Offpeak_Freq"],
+  ["pmPeak", "PM_Peak_Freq"],
+  ["pmOff", "PM_Offpeak_Freq"],
+];
+
+// LTA BusServices rows, in seconds: { "10": { amPeak, amOff, pmPeak, pmOff } }, null where LTA publishes nothing.
+// When both directions exist, that band keeps the shorter headway.
+export function busHeadways(rows) {
+  const services = {};
+  if (!Array.isArray(rows)) return services;
+  for (const row of rows) {
+    const no = typeof row?.ServiceNo === "string" ? row.ServiceNo.trim() : "";
+    if (!no) continue;
+    let cur = services[no];
+    if (!cur) services[no] = cur = { amPeak: null, amOff: null, pmPeak: null, pmOff: null };
+    for (const [band, field] of FREQ_FIELDS) {
+      const mins = headwayMinutes(typeof row[field] === "string" ? row[field] : "");
+      if (mins == null) continue;
+      const sec = mins * 60;
+      if (cur[band] == null || sec < cur[band]) cur[band] = sec;
+    }
+  }
+  return services;
+}
+
+// Which published band applies at `now` (a Date or epoch ms) in Asia/Singapore.
+// 06:30 to 08:30 AM peak, 08:30 to 17:00 AM off-peak, 17:00 to 19:00 PM peak, otherwise PM off-peak.
+// The start of each band is included. Singapore stays UTC+8.
+export function frequencyBand(now) {
+  const ms = now instanceof Date ? now.getTime() : now;
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "pmOff";
+  const mins = ((ms / 60000 + 8 * 60) % 1440 + 1440) % 1440;
+  if (mins >= 6 * 60 + 30 && mins < 8 * 60 + 30) return "amPeak";
+  if (mins >= 8 * 60 + 30 && mins < 17 * 60) return "amOff";
+  if (mins >= 17 * 60 && mins < 19 * 60) return "pmPeak";
+  return "pmOff";
+}
+
 // LTA incidents. A row with no place, or with nothing to say, is left out.
 export function incidentPoints(rows) {
   if (!Array.isArray(rows)) return [];
