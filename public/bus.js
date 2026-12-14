@@ -3,10 +3,10 @@
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
 import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances, frequencyBand } from "./geo.js";
 import { showCard, updateCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
+import { busLoad, busLoadColor } from "./bus-load.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
 const OPERATOR = { SBST: "SBS Transit", SMRT: "SMRT", TTS: "Tower Transit", GAS: "Go-Ahead" };
-const LOAD = { SEA: "Seats available", SDA: "Standing", LSD: "Limited standing" };
 const TYPE = { SD: "single deck", DD: "double deck", BD: "bendy" };
 const fc = (features) => ({ type: "FeatureCollection", features });
 const pt = (c, properties = {}) => ({ type: "Feature", properties, geometry: { type: "Point", coordinates: c } });
@@ -57,13 +57,14 @@ export async function initBus(map, app, sprites) {
   if (sprites) map.addLayer({ id: "bus-sim-3d", type: "symbol", source: "bus-sim", minzoom: 13,
     layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y" } });
   app.groups.buses = ["bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d"];
-  map.addLayer({ id: "bus-live-dot", type: "circle", source: "bus-live", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": z(9, 13), "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: "bus-live-dot", type: "circle", source: "bus-live", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": busLoadColor(), "circle-radius": z(9, 13), "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   map.addLayer({ id: "bus-live-no", type: "symbol", source: "bus-live", ...(sprites && { maxzoom: 13 }), layout: { "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": z(9, 12), "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
-  // zoomed in, each bus is the Blender-rendered double-decker, turned the way it is going, with its number over it
+  // zoomed in, each bus is the Blender-rendered double-decker, turned the way it is going, with its number over it.
+  // The sprite stays as rendered. This zoom hides the circle, so the number halo carries the load colour.
   if (sprites) map.addLayer({ id: "bus-live-3d", type: "symbol", source: "bus-live", minzoom: 13,
     layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y",
       "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "bottom", "text-offset": [0, -1.4], "text-allow-overlap": true },
-    paint: { "text-color": "#fff", "text-halo-color": "#1f5a20", "text-halo-width": 2.2 } });
+    paint: { "text-color": "#fff", "text-halo-color": busLoadColor(), "text-halo-width": 2.2 } });
   app.groups.bus = ["bus-stop", "bus-stop-label", "bus-route-casing", "bus-route-line", "bus-route-stop", "bus-route-end"];
 
   const railOpacity = map.getLayer("rail-line") ? map.getPaintProperty("rail-line", "line-opacity") : undefined;
@@ -96,7 +97,7 @@ export async function initBus(map, app, sprites) {
     map.getSource("bus-live").setData(fc([...live.entries()].map(([id, b]) => {
       const [w0, w1] = way(b), p = map.project(w0), q = map.project(w1);
       const { frame, rot } = screenSprite(q.x - p.x, q.y - p.y);
-      return pt(at(b), { id, no: b.no, img: `bus-${frame}`, rot });
+      return pt(at(b), { id, no: b.no, img: `bus-${frame}`, rot, load: b.load || "" });
     })));
   };
   setInterval(() => { if (live.size) drawLive(); }, 100);
@@ -107,19 +108,20 @@ export async function initBus(map, app, sprites) {
     drawLive();
   };
   // bus `key` (service `no`, heading for stop `code`) was reported at p: glide it there over `dur` ms
-  function place(key, no, code, p, all, dur) {
+  function place(key, no, code, p, all, dur, load) {
     const b = live.get(key), r = all && routeTo(all, no, code), on = r && onRoute(r.m, r.s, p, r.upTo), c = stops[code];
+    const reported = typeof load === "string" ? load : "";
     if (on && on.off < 60) {
       // glide on from where it is drawn, unless that is far round the line (a route over the same road twice)
       const same = b?.m === r.m && Math.abs(alongNow(b) - on.along) < metres(at(b), p) * 3 + 200, a0 = same ? alongNow(b) : on.along;
       // which way it is going: the way it has moved along its road if it has (that settles it), else what it
       // was going before, else the guess from its stops
       const dir = same && Math.abs(on.along - a0) >= 30 ? Math.sign(on.along - a0) : same ? b.dir : on.dir;
-      live.set(key, { no, dur, seen: Date.now(), m: r.m, a0, a1: on.along, dir, t0: Date.now() });
+      live.set(key, { no, load: reported, dur, seen: Date.now(), m: r.m, a0, a1: on.along, dir, t0: Date.now() });
     } else {
       // off its route (or no route): the way it moved since the last report, else towards this stop
       const from = b ? at(b) : p, w = metres(from, p) > 5 ? [from, p] : b && !b.m ? b.way : [p, [c.lon, c.lat]];
-      live.set(key, { no, dur, seen: Date.now(), from, to: p, t0: Date.now(), way: w });
+      live.set(key, { no, load: reported, dur, seen: Date.now(), from, to: p, t0: Date.now(), way: w });
     }
   }
 
@@ -144,7 +146,7 @@ export async function initBus(map, app, sprites) {
       const sightings = [];
       for (const [code, buses] of Object.entries(j.stops)) for (const x of buses) {
         const p = [x.lng, x.lat];
-        if (!sightings.some((t) => t.no === x.no && metres(t.p, p) < 80)) sightings.push({ no: x.no, code, p });
+        if (!sightings.some((t) => t.no === x.no && metres(t.p, p) < 80)) sightings.push({ no: x.no, code, p, load: x.load });
       }
       // each keeps the identity of the nearest bus of its service already drawn (within 1 km), so it glides on
       const free = new Set([...live.keys()].filter((k) => k.startsWith("c:")));
@@ -153,7 +155,7 @@ export async function initBus(map, app, sprites) {
         for (const k of free) { const x = live.get(k); if (x.no !== t.no) continue; const d = metres(at(x), t.p); if (d < bd) { bd = d; best = k; } }
         const key = best || "c:" + ++cityId;
         free.delete(key);
-        place(key, t.no, t.code, t.p, all, 20000);
+        place(key, t.no, t.code, t.p, all, 20000, t.load);
       }
       // reported by no stop for 45 s: it has finished its trip or left the view
       for (const k of free) if (Date.now() - live.get(k).seen > 45000) live.delete(k);
@@ -218,15 +220,19 @@ export async function initBus(map, app, sprites) {
         const j = await fetch(ARRIVALS + code).then((r) => r.json());
         if (!alive) return;
         const svc = (j.services || []).sort((a, b) => a.no.localeCompare(b.no, "en", { numeric: true }));
-        const rows = svc.map((v) => `<tr><td class="svc"><button class="link" data-service="${esc(v.no)}" title="${esc(OPERATOR[v.operator] || v.operator)}">${esc(v.no)}</button></td>
-          <td>${v.next?.load ? `<span class="load ${LOAD[v.next.load] ? v.next.load : ""}" title="${LOAD[v.next.load] || ""}"></span>` : ""}${when(v.next)}</td><td>${when(v.next2)}</td><td>${when(v.next3)}</td>
-          <td class="sub">${esc(TYPE[v.next?.type] || "")}${v.next?.feature === "WAB" ? " ♿" : ""}</td></tr>`).join("");
+        const rows = svc.map((v) => {
+          const label = busLoad(v.next?.load).label;
+          const dot = v.next?.load ? `<span class="load${label ? " " + v.next.load : ""}" title="${esc(label)}"></span>` : "";
+          return `<tr><td class="svc"><button class="link" data-service="${esc(v.no)}" title="${esc(OPERATOR[v.operator] || v.operator)}">${esc(v.no)}</button></td>
+          <td>${dot}${when(v.next)}</td><td>${when(v.next2)}</td><td>${when(v.next3)}</td>
+          <td class="sub">${esc(TYPE[v.next?.type] || "")}${v.next?.feature === "WAB" ? " ♿" : ""}</td></tr>`;
+        }).join("");
         updateCard(id, `${head}${rows ? `<table>${rows}</table><p class="note"><span class="load SEA"></span>seats <span class="load SDA"></span>standing <span class="load LSD"></span>limited · live from LTA DataMall, updated ${new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" })}</p>` : `<p class="sub">No buses due right now.</p>`}`);
         // where the next bus of each service is now (0,0 when the operator isn't reporting it)
         const all = await routes().catch(() => null);   // the route lines, to put each bus on its road
         if (!alive) return;
         const seen = new Set();
-        for (const v of svc.filter((v) => v.next?.lat)) { place("s:" + v.no, v.no, code, [v.next.lng, v.next.lat], all, 3000); seen.add("s:" + v.no); }
+        for (const v of svc.filter((v) => v.next?.lat)) { place("s:" + v.no, v.no, code, [v.next.lng, v.next.lat], all, 3000, v.next.load); seen.add("s:" + v.no); }
         for (const k of live.keys()) if (k.startsWith("s:") && !seen.has(k)) live.delete(k);
         drawLive();
       } catch { if (alive) updateCard(id, `${head}<p class="sub">Arrivals are unavailable right now.</p>`); }
@@ -259,7 +265,8 @@ export async function initBus(map, app, sprites) {
     const svc = services[no]; if (!svc) return false;
     const counts = svc.routes.map((r) => `${r.length} stops`).join(" · ");
     const follow = bus?.id ? followButton(bus.kind, bus.id) : "";
-    const head = `<div class="svc-head"><span class="badge">${esc(no)}</span><div><h2>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>${follow}`;
+    const loadLabel = bus?.kind === "live-bus" ? busLoad(live.get(String(bus.id))?.load).label : "";
+    const head = `<div class="svc-head"><span class="badge">${esc(no)}</span><div><h2>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>${follow}${loadLabel ? `<p class="sub">${esc(loadLabel)}</p>` : ""}`;
     // fade the MRT while a bus route is up, so the route reads first (railOpacity is the style's own, saved at start)
     if (railOpacity !== undefined) map.setPaintProperty("rail-line", "line-opacity", 0.25);
     const id = showCard(`${head}<p class="sub">Loading route…</p>`, () => {
