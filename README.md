@@ -26,6 +26,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
 | Traffic camera photos, every minute | LTA via data.gov.sg (Open Data Licence) | live |
 | Free taxis, about every minute | data.gov.sg (Singapore Open Data Licence) | live |
+| Traffic speeds and incidents, about every 5 minutes | LTA DataMall (the key stays on the server) | live |
 | Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
 | Weather in the status line, and Singapore time | Open-Meteo | live |
 | Basemap and 3D buildings | OpenFreeMap (OpenMapTiles, © OpenStreetMap) | static |
@@ -35,7 +36,7 @@ across the road on one row (LTA numbers them alike: 62129 faces 62121), and the 
 end. The weather pills on the left switch the rain radar, wind arrows and the temperature or humidity readings (with
 an estimated colour field between stations); the timeline steps back 3 hours in 15-minute steps. data.gov.sg allows an
 anonymous visitor about one request every 2.5 s, so the radar for the whole window comes in a few requests while a past
-moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute. Click a station, stop, bus, train, plane or weather station for its card. Search takes a station name or code (`NE6`), a bus number
+moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute. Traffic speeds and incidents: LTA DataMall, updated about every 5 minutes. The key stays on the server. Click a station, stop, bus, train, plane, incident or weather station for its card. Search takes a station name or code (`NE6`), a bus number
 (`190`) or a stop code (`08057`). The legend lists every line; click one for its stations in order.
 
 ## Layout
@@ -44,15 +45,15 @@ moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg 
   function when deployed
 - `server.mjs`: the local server: `public/` plus the relay
 - `public/app.js`: map, search, layer switches, click routing, status line
-- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`, `taxis.js`: one module per layer
+- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`, `taxis.js`, `traffic.js`: one module per layer
 - `public/sprites.js`: cuts the Blender sprite sheets into map images and sizes them by zoom
 - `public/geo.js`: distances, bearings, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, sprite frames
   and turns from the on-screen direction of travel, putting a live bus on its road (which way it is going comes from
-  its stops, then from how it moves), the two-direction stop diagram (tested in `test/`)
+  its stops, then from how it moves), LTA speed bands and incidents, the two-direction stop diagram (tested in `test/`)
 
 ## Deploying
 
 On Vercel (`vercel deploy --prod`): `vercel.json` serves `public/` as static files and runs `api/planes.js` as a
-function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. `api/arrivals.js` (live buses) needs a free
+function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. `api/arrivals.js` (live buses) and `api/traffic.js` (road speeds and incidents) need a free
 LTA DataMall key in the `LTA_KEY` environment variable: `vercel env add LTA_KEY production --sensitive` there, a
 `.env` file (`LTA_KEY=...`, gitignored) for `node server.mjs`. Live at https://sg-city-map.vercel.app.

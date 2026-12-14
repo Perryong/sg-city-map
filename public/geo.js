@@ -201,3 +201,27 @@ export function taxiPositions(json) {
   }
   return out;
 }
+
+// LTA speed bands: one link from its start to its end. Band is an integer 1 through 8. Anything else is left out.
+export function speedSegments(rows) {
+  if (!Array.isArray(rows)) return [];
+  const out = [];
+  for (const r of rows) {
+    const band = +r?.SpeedBand, start = [+r?.StartLon, +r?.StartLat], end = [+r?.EndLon, +r?.EndLat];
+    if (!start.concat(end).every(Number.isFinite) || !Number.isInteger(band) || band < 1 || band > 8) continue;
+    out.push({ id: r.LinkID, road: r.RoadName, category: r.RoadCategory, band, start, end });
+  }
+  return out;
+}
+
+// LTA incidents. A row with no place, or with nothing to say, is left out.
+export function incidentPoints(rows) {
+  if (!Array.isArray(rows)) return [];
+  const out = [];
+  for (const r of rows) {
+    const lon = +r?.Longitude, lat = +r?.Latitude;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || typeof r?.Message !== "string" || r.Message === "") continue;
+    out.push({ type: r.Type, message: r.Message, lon, lat });
+  }
+  return out;
+}
