@@ -246,6 +246,42 @@ test("carparks: two places stay two places", () => {
   assert.equal(got[1].lon, 103.8);
 });
 
+import { airReading, psiBand } from "../public/geo.js";
+
+test("airReading: two regions, one missing PM2.5, a bad location dropped, the first finite UV", () => {
+  const psi = {
+    regionMetadata: [
+      { name: "central", labelLocation: { latitude: 1.35735, longitude: 103.82 } },
+      { name: "east", labelLocation: { latitude: 1.35735, longitude: 103.94 } },
+      { name: "west", labelLocation: { latitude: "nope", longitude: 103.7 } },
+    ],
+    items: [{ readings: { psi_twenty_four_hourly: { central: 37, east: 55, west: 40 } } }],
+  };
+  const pm25 = { items: [{ readings: { pm25_one_hourly: { central: 12 } } }] };
+  const uv = { records: [{ index: [{ hour: "9AM", value: "x" }, { hour: "12PM", value: 7 }, { hour: "1PM", value: 8 }] }] };
+  assert.deepEqual(airReading(psi, pm25, uv), {
+    uv: 7,
+    regions: [
+      { name: "central", lat: 1.35735, lon: 103.82, psi: 37, pm25: 12 },
+      { name: "east", lat: 1.35735, lon: 103.94, psi: 55, pm25: null },
+    ],
+  });
+});
+
+test("airReading: a non-object is no reading", () => {
+  assert.deepEqual(airReading(null), { uv: null, regions: [] });
+  assert.deepEqual(airReading("psi"), { uv: null, regions: [] });
+});
+
+test("psiBand: Good through Hazardous at the NEA cuts, null when the value is not finite", () => {
+  assert.equal(psiBand(50), "Good");
+  assert.equal(psiBand(51), "Moderate");
+  assert.equal(psiBand(101), "Unhealthy");
+  assert.equal(psiBand(201), "Very unhealthy");
+  assert.equal(psiBand(301), "Hazardous");
+  assert.equal(psiBand(Number.NaN), null);
+});
+
 test("taxiPositions: a Point geometry is ignored", () => {
   const got = taxiPositions({
     features: [{
