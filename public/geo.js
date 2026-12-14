@@ -254,6 +254,43 @@ export function carparks(rows) {
   return out;
 }
 
+// NEA PSI, one-hour PM2.5 and UV. A region stays only with a finite 24-hour PSI and a finite label location.
+// PM2.5 is that region's one-hour value, or null. UV is the first finite index value, or null.
+const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+function firstUv(uv) {
+  const records = uv?.records;
+  if (!Array.isArray(records)) return null;
+  for (const rec of records) {
+    if (!Array.isArray(rec?.index)) continue;
+    for (const row of rec.index) {
+      const v = num(row?.value);
+      if (v != null) return v;
+    }
+  }
+  return null;
+}
+export function airReading(psi, pm25, uv) {
+  if (!psi || typeof psi !== "object") return { uv: null, regions: [] };
+  const bands = psi.items?.[0]?.readings?.psi_twenty_four_hourly;
+  const pm = pm25 && typeof pm25 === "object" ? pm25.items?.[0]?.readings?.pm25_one_hourly : null;
+  const regions = [];
+  for (const r of Array.isArray(psi.regionMetadata) ? psi.regionMetadata : []) {
+    const value = num(bands?.[r?.name]);
+    const lat = num(r?.labelLocation?.latitude);
+    const lon = num(r?.labelLocation?.longitude);
+    if (value == null || lat == null || lon == null || typeof r.name !== "string") continue;
+    regions.push({ name: r.name, lat, lon, psi: value, pm25: num(pm?.[r.name]) });
+  }
+  return { uv: firstUv(uv), regions };
+}
+
+// NEA 24-hour PSI bands. Below 0, or not a finite number, is null.
+const PSI_BANDS = [[50, "Good"], [100, "Moderate"], [200, "Unhealthy"], [300, "Very unhealthy"], [Infinity, "Hazardous"]];
+export function psiBand(n) {
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return null;
+  for (const [upto, name] of PSI_BANDS) if (n <= upto) return name;
+}
+
 // LTA incidents. A row with no place, or with nothing to say, is left out.
 export function incidentPoints(rows) {
   if (!Array.isArray(rows)) return [];

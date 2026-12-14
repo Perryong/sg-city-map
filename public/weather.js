@@ -1,7 +1,7 @@
 // Weather from NEA (data.gov.sg, Singapore Open Data Licence): the rain radar every 5 min, and wind, temperature and
 // humidity from its ~17 weather stations every minute. Each is a layer on the map, switched by the pills on the left;
-// the timeline steps back through the last 3 hours.
-import { idw, ramp } from "./geo.js";
+// the timeline steps back through the last 3 hours. Air is the latest regional PSI and the UV index. The timeline leaves it alone.
+import { idw, ramp, airReading, psiBand } from "./geo.js";
 import { showCard, esc } from "./ui.js";
 
 const API = "https://api-open.data.gov.sg/v2/real-time/api/";
@@ -17,6 +17,9 @@ export const SCALE = {
   wind: { unit: "m/s", stops: [[0, "#253494"], [1, "#2c7fb8"], [2, "#1a9e8f"], [3.5, "#4daf4a"], [5, "#b8d335"], [7, "#f0a020"], [10, "#d7301f"], [15, "#a50f4f"]] },
   temp: { unit: "°C", stops: [[24, "#2c7fb8"], [26, "#41b6c4"], [28, "#ffd84a"], [30, "#f68b2c"], [32, "#d7301f"], [34, "#a50f4f"]] },
   hum: { unit: "%", stops: [[50, "#c9a35b"], [65, "#e9df9a"], [80, "#7fcdbb"], [90, "#2c7fb8"], [100, "#253494"]] },
+};
+const AIR_COLOR = {
+  Good: "#1a9b4b", Moderate: "#e8a317", Unhealthy: "#f68b2c", "Very unhealthy": "#d42e12", Hazardous: "#a50f4f",
 };
 const RAIN = ["#00c8e0", "#00e070", "#30c020", "#e8e800", "#ff9a00", "#ff2a00", "#c00060"];   // the radar's light → heavy
 const hex = (rgb) => "#" + rgb.map((c) => c.toString(16).padStart(2, "0")).join("");
@@ -84,7 +87,7 @@ async function fetchRadar(from) {
 }
 
 export function initWeather(map, app) {
-  const on = { wind: true, rain: true, temp: false, hum: false };
+  const on = { wind: true, rain: true, temp: false, hum: false, air: false };
   const field = () => (on.temp ? "temp" : on.hum ? "hum" : null);   // temperature and humidity take turns: one colour field at a time
   const fc = (features) => ({ type: "FeatureCollection", features });
 
@@ -117,7 +120,16 @@ export function initWeather(map, app) {
     },
     paint: { "icon-color": ["get", "windCol"], "icon-halo-color": "#fff", "icon-halo-width": 1.5, "text-color": "#1d1b18", "text-halo-color": "#fff", "text-halo-width": 1.4 },
   });
-  const LAYERS = { rain: ["wx-rain"], wind: ["wx-wind"], temp: ["wx-temp"], hum: ["wx-hum"] };
+  map.addSource("air", { type: "geojson", data: fc([]) });
+  map.addLayer({
+    id: "air-label", type: "symbol", source: "air",
+    layout: {
+      "text-field": ["concat", ["get", "name"], " ", ["to-string", ["get", "psi"]]],
+      "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true,
+    },
+    paint: { "text-color": ["get", "color"], "text-halo-color": "#fff", "text-halo-width": 2 },
+  });
+  const LAYERS = { rain: ["wx-rain"], wind: ["wx-wind"], temp: ["wx-temp"], hum: ["wx-hum"], air: ["air-label"] };
 
   // ---- drawing a moment ----
   let shown = null, shownKey = null;   // the station readings on the map, and which moment they are
@@ -224,15 +236,47 @@ export function initWeather(map, app) {
   const pills = [...document.querySelectorAll("#wx [data-wx]")], legend = document.getElementById("wx-legend");
   const timeline = document.getElementById("timeline"), slider = document.getElementById("wx-time"), when = document.getElementById("wx-when"), play = document.getElementById("wx-play");
   const scaleHTML = (title, colours, lo, hi) => `<div class="scale"><b>${title}</b><span class="ramp" style="background:linear-gradient(to right,${colours.join(",")})"></span><span class="ends"><span>${lo}</span><span>${hi}</span></span></div>`;
+  let airUv = null, airTimer = null, airGen = 0;
+  const regionTitle = (name) => name.charAt(0).toUpperCase() + name.slice(1);
+  function airFeatures(regions) {
+    return fc(regions.map((r) => {
+      const properties = { name: regionTitle(r.name), psi: r.psi, color: AIR_COLOR[psiBand(r.psi)] };
+      if (r.pm25 != null) properties.pm25 = r.pm25;
+      return { type: "Feature", geometry: { type: "Point", coordinates: [r.lon, r.lat] }, properties };
+    }));
+  }
+  function paintLegend() {
+    const s = (k, t) => scaleHTML(t, SCALE[k].stops.map(([, c]) => c), `${SCALE[k].stops[0][0]}`, `${SCALE[k].stops.at(-1)[0]} ${SCALE[k].unit}`);
+    const uv = on.air && airUv != null ? `<div>UV ${airUv}</div>` : "";
+    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "") + uv;
+    legend.hidden = !legend.innerHTML;
+  }
   function applyPills() {
     for (const p of pills) p.setAttribute("aria-pressed", on[p.dataset.wx]);
     for (const [k, ids] of Object.entries(LAYERS)) for (const id of ids) map.setLayoutProperty(id, "visibility", on[k] ? "visible" : "none");
     map.setLayoutProperty("wx-field", "visibility", field() ? "visible" : "none");
-    const s = (k, t) => scaleHTML(t, SCALE[k].stops.map(([, c]) => c), `${SCALE[k].stops[0][0]}`, `${SCALE[k].stops.at(-1)[0]} ${SCALE[k].unit}`);
-    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "");
-    legend.hidden = !legend.innerHTML;
-    timeline.hidden = !Object.values(on).some(Boolean);
+    paintLegend();
+    timeline.hidden = !(on.wind || on.rain || on.temp || on.hum);
     drawField();
+  }
+  async function refreshAir() {
+    const gen = ++airGen;
+    const wanted = () => on.air && gen === airGen;
+    try {
+      const [psi, pm25, uv] = await Promise.all([get("psi", wanted), get("pm25", wanted), get("uv", wanted)]);
+      if (!wanted()) return;
+      const reading = airReading(psi, pm25, uv);
+      airUv = reading.uv;
+      map.getSource("air").setData(airFeatures(reading.regions));
+      paintLegend();
+    } catch { /* a failed refresh keeps the last labels */ }
+  }
+  function syncAir() {
+    if (airTimer) clearInterval(airTimer);
+    airTimer = null;
+    if (!on.air) { airGen += 1; return; }
+    refreshAir();
+    airTimer = setInterval(refreshAir, 5 * 60000);
   }
   for (const p of pills) p.addEventListener("click", () => {
     const k = p.dataset.wx;
@@ -240,6 +284,7 @@ export function initWeather(map, app) {
     if (on[k] && k === "temp") on.hum = false;
     if (on[k] && k === "hum") on.temp = false;
     applyPills();
+    if (k === "air") syncAir();
   });
 
   // moments: 0 = 3 h ago … STEPS = now. The radar frames for the whole window come in a few requests; station
@@ -310,10 +355,18 @@ export function initWeather(map, app) {
       ${row("Temperature", s.temp != null ? `${s.temp} °C` : null)}${row("Humidity", s.hum != null ? `${Math.round(s.hum)}%` : null)}</table>
       <p class="note">Readings from NEA via data.gov.sg. The colour fields between stations are estimates, blended from the nearest stations.</p>`);
   }
+  function showAir(f) {
+    const p = f.properties;
+    const row = (label, v) => (v == null || v === "" ? "" : `<tr><td>${label}</td><td><b>${esc(String(v))}</b></td></tr>`);
+    showCard(`<h2>${esc(p.name)}</h2><table>
+      ${row("PSI", p.psi)}${row("Band", psiBand(Number(p.psi)))}${row("One-hour PM2.5", p.pm25 == null ? null : p.pm25)}</table>
+      <p class="note">Readings from NEA via data.gov.sg.</p>`);
+  }
+  app.onClick("air-label", showAir);
   // once everything else is on the map: the station readings go on top, and their clicks come after vehicles'
   return {
     raise() {
-      for (const id of ["wx-temp", "wx-hum", "wx-wind"]) map.moveLayer(id);
+      for (const id of ["wx-temp", "wx-hum", "wx-wind", "air-label"]) map.moveLayer(id);
       for (const id of ["wx-wind", "wx-temp", "wx-hum"]) app.onClick(id, showStation);
     },
   };

@@ -145,6 +145,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg); zoomed in, the buses around the view come straight from LTA DataMall.</li>
     <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>
     <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
+    <li><b>Air quality</b>: NEA via data.gov.sg (Singapore Open Data Licence): 24-hour PSI and one-hour PM2.5 by region, and the UV index.</li>
     <li><b>Weather in the status line</b>: Open-Meteo.</li>
     <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
     <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li>

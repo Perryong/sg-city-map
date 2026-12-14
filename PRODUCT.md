@@ -27,7 +27,7 @@ Opened in a desktop or phone browser, often left running to watch. Deployed as a
 - MRT/LRT lines with scheduled trains moving along the track; line and station cards.
 - Bus services with routes, stops, live arrivals and buses moving along their routes; busrouter-style service view.
 - Live aircraft via the `/api/planes` relay (adsb.lol, adsb.fi).
-- Weather layers from NEA via data.gov.sg: rain radar, wind, temperature, humidity, with a 3-hour timeline and play.
+- Weather layers from NEA via data.gov.sg: rain radar, wind, temperature and humidity, with a 3-hour timeline and play, plus the latest regional PSI and UV index.
 - Vehicle sprites rendered in Blender and oriented to the on-screen direction of travel.
 - **No build step:** plain ES modules in `public/`, MapLibre GL, deployable as-is on Vercel. Keep it that way.
 - **Phones are a first-class target**, not an afterthought.
