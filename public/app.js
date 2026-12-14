@@ -11,6 +11,7 @@ import { initWeather } from "./weather.js";
 import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
 import { followStep, followEase } from "./follow.js";
+import { eased, onActivity } from "./pace.js";
 import { writeView, readView } from "./geo.js";
 import { nearMe, formatDistance, nextArrival, howSoon } from "./near.js";
 import { busLoad } from "./bus-load.js";
@@ -187,7 +188,7 @@ function setFollow(next) {
 }
 function followFrame(now) {
   raf = 0;
-  if (!followed) return;
+  if (!followed || eased()) return;
   const pos = vehicleAt(followed);
   if (!pos) { setFollow(followStep(followed, { type: "gone" })); return; }
   const c = map.getCenter();
@@ -201,6 +202,7 @@ function followFrame(now) {
   }
   raf = requestAnimationFrame(followFrame);
 }
+onActivity(() => { if (followed && !raf) raf = requestAnimationFrame(followFrame); });
 onCardRender(syncFollowButton);
 // The drag already owns the camera, so this only clears the follow value.
 map.on("dragstart", () => {

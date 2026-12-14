@@ -4,6 +4,7 @@
 import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances, frequencyBand } from "./geo.js";
 import { showCard, updateCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
 import { busLoad, busLoadColor } from "./bus-load.js";
+import { eased } from "./pace.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
 const OPERATOR = { SBST: "SBS Transit", SMRT: "SMRT", TTS: "Tower Transit", GAS: "Go-Ahead" };
@@ -94,6 +95,7 @@ export async function initBus(map, app, sprites) {
     return lines.get(k);
   }
   const drawLive = () => {
+    if (eased()) return;
     map.getSource("bus-live").setData(fc([...live.entries()].map(([id, b]) => {
       const [w0, w1] = way(b), p = map.project(w0), q = map.project(w1);
       const { frame, rot } = screenSprite(q.x - p.x, q.y - p.y);
@@ -183,6 +185,7 @@ export async function initBus(map, app, sprites) {
   }).catch(() => {});
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };   // 5:30 am to 12:30 am SGT
   function simTick() {
+    if (eased()) return;
     const now = Date.now(), t = now / 1000, out = [], at = new Map();
     // zoomed in, the real buses around the view take over. A followed simulated bus still has a position.
     const followSim = app.following?.()?.kind === "sim-bus";

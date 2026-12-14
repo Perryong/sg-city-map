@@ -3,6 +3,7 @@
 // evenly spaced at a typical headway and speed, on the same clock for every viewer, during operating hours.
 import { measure, along, project, trainDistances, metres, screenSprite } from "./geo.js";
 import { showCard, esc, fitPadding, followButton } from "./ui.js";
+import { eased } from "./pace.js";
 
 // average speed including station stops (m/s) and headway (s)
 const RUN = { MRT: { speed: 11, headway: 300 }, LRT: { speed: 7, headway: 420 } };
@@ -60,6 +61,7 @@ export async function initRail(map, app, sprites) {
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };
   let trainCount = 0, trainList = [];
   function tick() {
+    if (eased()) return;
     const now = Date.now(), t = now / 1000;
     trainList = running(now) ? paths.flatMap((p) => trainDistances(p.m.length, p.loop, p.run.speed, p.run.headway, t + p.i * 97).map((tr) => ({ p, ...tr }))) : [];
     trainCount = trainList.length;

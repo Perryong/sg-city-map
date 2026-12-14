@@ -4,6 +4,7 @@
 // one that hasn't yet stays a dot. Not clickable, so a click lands on the bus, stop or camera underneath. A failed
 // refresh keeps the last positions.
 import { taxiPositions, taxiHeadings, taxiGlideFrom, taxiGlideAt, screenSprite } from "./geo.js";
+import { eased, onActivity } from "./pace.js";
 
 const FEED = "https://api.data.gov.sg/v1/transport/taxi-availability";
 const CAR_ZOOM = 14;
@@ -51,7 +52,7 @@ export function initTaxis(map, app, sprites) {
     return !reduced && cars && map.getZoom() >= CAR_ZOOM && snap?.moving && Date.now() - snap.t0 < GLIDE_MS;
   }
   function draw() {
-    if (!snap || document.hidden) return;
+    if (!snap || eased()) return;
     const near = cars && map.getZoom() >= CAR_ZOOM, view = near && map.getBounds(), slide = gliding();
     const t = slide ? (Date.now() - snap.t0) / GLIDE_MS : 1;
     map.getSource("taxis").setData(fc(snap.points.map((to, i) => {
@@ -68,6 +69,7 @@ export function initTaxis(map, app, sprites) {
     if (slide && !glideTimer) glideTimer = setTimeout(() => { glideTimer = 0; draw(); }, 100);
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+  onActivity(draw);
   async function poll() {
     try {
       const r = await fetch(FEED);

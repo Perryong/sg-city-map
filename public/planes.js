@@ -3,6 +3,7 @@
 // airline, origin and destination from adsbdb, drawn as the great-circle route flown so far and still to fly.
 import { deadReckon, greatCircle, sdfAlpha } from "./geo.js";
 import { showCard, updateCard, esc, followButton } from "./ui.js";
+import { eased } from "./pace.js";
 
 const fc = (features) => ({ type: "FeatureCollection", features });
 const TRAIL = 60;   // reports kept per plane (5 minutes at 5 s)
@@ -60,6 +61,7 @@ export function initPlanes(map, app) {
 
   const now = (p) => (p.a.gs && p.a.trk != null && p.a.alt > 0 ? deadReckon(p.a.lon, p.a.lat, p.a.gs, p.a.trk, Math.min(30, (Date.now() - p.at) / 1000)) : [p.a.lon, p.a.lat]);
   setInterval(() => {
+    if (eased()) return;
     const feats = [], trails = [];
     for (const [h, p] of planes) {
       const c = now(p);
