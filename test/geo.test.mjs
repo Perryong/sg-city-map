@@ -389,7 +389,7 @@ test("taxiPositions: a Point geometry is ignored", () => {
   assert.deepEqual(got, { updated: null, points: [] });
 });
 
-import { taxiHeadings } from "../public/geo.js";
+import { taxiHeadings, taxiGlide } from "../public/geo.js";
 const east = (p, m) => [p[0] + m / (111320 * Math.cos((p[1] * Math.PI) / 180)), p[1]];
 test("taxiHeadings: no previous snapshot gives no bearings", () => assert.deepEqual(taxiHeadings(null, [[103.85, 1.3]]), [null]));
 test("taxiHeadings: a taxi that moved 100 m east points east", () => {
@@ -407,6 +407,23 @@ test("taxiHeadings: nothing within 300 m gives no bearing", () => {
 test("taxiHeadings: the nearer of two previous taxis is the match", () => {
   const a = [103.85, 1.3], far = east(a, 250), [b] = taxiHeadings({ points: [far, a], bearings: [10, 200] }, [east(a, 3)]);
   assert.equal(b, 200);
+});
+test("taxiGlide: halfway is the midpoint", () => {
+  const a = [103.85, 1.3], b = east(a, 100), [p] = taxiGlide([a], [b], 0.5);
+  assert.ok(metres(p, east(a, 50)) < 1);
+});
+test("taxiGlide: nothing within 300 m stays on the new point", () => {
+  const a = [103.85, 1.3], b = east(a, 400);
+  assert.deepEqual(taxiGlide([a], [b], 0.5), [b]);
+});
+test("taxiGlide: a 5 m move stays on the new point", () => {
+  const a = [103.85, 1.3], b = east(a, 5);
+  assert.deepEqual(taxiGlide([a], [b], 0.5), [b]);
+});
+test("taxiGlide: the ends are the old point and the new point", () => {
+  const a = [103.85, 1.3], b = east(a, 100);
+  assert.deepEqual(taxiGlide([a], [b], 0), [a]);
+  assert.deepEqual(taxiGlide([a], [b], 1), [b]);
 });
 
 import { trainAlerts, sdfAlpha } from "../public/geo.js";

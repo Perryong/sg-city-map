@@ -2,10 +2,11 @@
 // From zoom CAR_ZOOM, a taxi that has moved since the last update is a gold car pointing the way it went (taxiHeadings);
 // one that hasn't yet stays a dot. Not clickable, so a click lands on the bus, stop or camera underneath. A failed
 // refresh keeps the last positions.
-import { taxiPositions, taxiHeadings, screenSprite } from "./geo.js";
+import { taxiPositions, taxiHeadings, taxiGlideFrom, taxiGlideAt, screenSprite } from "./geo.js";
 
 const FEED = "https://api.data.gov.sg/v1/transport/taxi-availability";
 const CAR_ZOOM = 14;
+const GLIDE_MS = 60000;
 const fc = (features) => ({ type: "FeatureCollection", features });
 
 // sprites: from loadSprites (sprites.js); without its taxi sheet, taxis are dots at every zoom
@@ -26,13 +27,23 @@ export function initTaxis(map, app, sprites) {
     app.groups.taxis.push("taxi-dot-still", "taxi-car");
   }
 
-  let snap = null, drawn = null, failed = false;   // snap = { points, bearings }; drawn stays null until a fetch has been drawn
+  let snap = null, drawn = null, failed = false;   // snap = { points, bearings, from, t0 }; drawn stays null until a fetch has been drawn
+  const motion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  let reduced = !!motion?.matches;
+  motion?.addEventListener("change", () => { reduced = motion.matches; draw(); });
+  let glideTimer = 0;
   // A car's frame depends on how its bearing looks on screen, so it is worked out again when the map moves. Only
-  // taxis in view get one; the rest stay dots until they come into view.
+  // taxis in view get one; the rest stay dots until they come into view. While zoomed in, a matched taxi slides
+  // from where it was to where it is over the minute until the next poll. Zoomed out, the dots take the new place at once.
+  function gliding() {
+    return !reduced && cars && map.getZoom() >= CAR_ZOOM && snap?.moving && Date.now() - snap.t0 < GLIDE_MS;
+  }
   function draw() {
-    if (!snap) return;
-    const near = cars && map.getZoom() >= CAR_ZOOM, view = near && map.getBounds();
-    map.getSource("taxis").setData(fc(snap.points.map((coordinates, i) => {
+    if (!snap || document.hidden) return;
+    const near = cars && map.getZoom() >= CAR_ZOOM, view = near && map.getBounds(), slide = gliding();
+    const t = slide ? (Date.now() - snap.t0) / GLIDE_MS : 1;
+    map.getSource("taxis").setData(fc(snap.points.map((to, i) => {
+      const coordinates = slide ? taxiGlideAt(snap.from[i], to, t) : to;
       const properties = {}, b = snap.bearings[i];
       if (near && b != null && view.contains(coordinates)) {
         const p = map.project(coordinates), m = 8 / 111320, r = (b * Math.PI) / 180;
@@ -42,13 +53,16 @@ export function initTaxis(map, app, sprites) {
       }
       return { type: "Feature", properties, geometry: { type: "Point", coordinates } };
     })));
+    if (slide && !glideTimer) glideTimer = setTimeout(() => { glideTimer = 0; draw(); }, 100);
   }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
   async function poll() {
     try {
       const r = await fetch(FEED);
       if (!r.ok) throw new Error(r.status);
       const { points } = taxiPositions(await r.json());
-      snap = { points, bearings: taxiHeadings(snap, points) };
+      const from = taxiGlideFrom(snap?.points, points);
+      snap = { points, bearings: taxiHeadings(snap, points), from, moving: from.some(Boolean), t0: Date.now() };
       drawn = points.length;
       failed = false;
       draw();
