@@ -323,13 +323,13 @@ export function initWeather(map, app) {
     const viewW = streaks.width / dpr, viewH = streaks.height / dpr;
     sctx.globalAlpha = 1;
     sctx.clearRect(0, 0, streaks.width, streaks.height);
-    sctx.lineWidth = 1.15; sctx.lineCap = "round"; sctx.strokeStyle = "#f4f8ff";
+    sctx.lineWidth = 2; sctx.lineCap = "round"; sctx.strokeStyle = "#3d7ea6";
     let born = 0;
     for (const p of drops) {
       if (p.life <= 0) {
-        if (born >= 30 || viewW < 2 || viewH < 2) continue;
-        born++;
+        if (born >= 80 || viewW < 2 || viewH < 2) continue;
         if (!placeDrop(p, viewW, viewH)) continue;
+        born++;
       }
       const intensity = intensityAt(p.lon, p.lat);
       const streak = rainStreak(intensity, screenWind(p.lon, p.lat));

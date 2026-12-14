@@ -182,7 +182,7 @@ export function rainStreak(intensity, wind) {
   const east = Number.isFinite(wind?.[0]) ? wind[0] : 0;
   const north = Number.isFinite(wind?.[1]) ? wind[1] : 0;
   const len = 8 + intensity * 22;
-  const vx = east * 0.07, vy = 1 - north * 0.07, mag = Math.hypot(vx, vy) || 1;
+  const vx = east * 0.07, vy = Math.max(0.35, 1 - north * 0.07), mag = Math.hypot(vx, vy) || 1;
   return { dx: (vx / mag) * len, dy: (vy / mag) * len, alpha: Math.min(1, 0.22 + intensity * 0.7) };
 }
 
