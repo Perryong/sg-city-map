@@ -174,6 +174,18 @@ export function ramp(stops, v) {
   return rgb(stops.at(-1)[1]);
 }
 
+// One short streak for a north-up screen. intensity is 0..1. wind is [east, north] in m/s, or null.
+// Dry air (below 0.08) and a non-finite intensity draw nothing. Heavier rain is longer and more opaque.
+// The streak falls down the screen and leans with the wind. No wind is straight down.
+export function rainStreak(intensity, wind) {
+  if (!Number.isFinite(intensity) || intensity < 0.08) return null;
+  const east = Number.isFinite(wind?.[0]) ? wind[0] : 0;
+  const north = Number.isFinite(wind?.[1]) ? wind[1] : 0;
+  const len = 8 + intensity * 22;
+  const vx = east * 0.07, vy = 1 - north * 0.07, mag = Math.hypot(vx, vy) || 1;
+  return { dx: (vx / mag) * len, dy: (vy / mag) * len, alpha: Math.min(1, 0.22 + intensity * 0.7) };
+}
+
 // data.gov.sg's traffic camera feed -> [{ id, lon, lat, image, t }], one per camera that has a place, a photo and a
 // readable time (a photo of unknown age isn't shown as current)
 export function cameraPoints(json) {
