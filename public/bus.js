@@ -259,7 +259,9 @@ export async function initBus(map, app, sprites) {
     map.getSource("bus-route").setData(fc([...shapes, ...routeStops]));
     updateCard(id, `${head}${diagram(svc)}`);
     const b = new maplibregl.LngLatBounds(); routeStops.forEach((f) => b.extend(f.geometry.coordinates));
-    if (!b.isEmpty()) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
+    // Follow already owns the camera. Fitting the whole route would yank it away from the bus.
+    const following = document.querySelector("#card [data-follow-kind][aria-pressed='true']");
+    if (!b.isEmpty() && !following) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
     return true;
   }
 
