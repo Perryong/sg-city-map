@@ -74,5 +74,6 @@ export function initCarparks(map, app) {
   return {
     count: () => drawn,
     unavailable: () => failed && drawn == null,
+    open: (id) => { const p = places.get(String(id)); if (p) showCard(card(p)); },
   };
 }
