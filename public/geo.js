@@ -183,3 +183,21 @@ export function cameraPoints(json) {
     .filter((c) => Number.isFinite(c.t))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
+
+// data.gov.sg's free-taxi feed is a FeatureCollection with one MultiPoint. Keep finite [lon, lat] pairs and a
+// readable timestamp. A missing feature list, a Point, or a bad coordinate is dropped. The map counts points.
+export function taxiPositions(json) {
+  const out = { updated: null, points: [] };
+  if (!Array.isArray(json?.features)) return out;
+  for (const f of json.features) {
+    const g = f?.geometry;
+    if (g?.type !== "MultiPoint" || !Array.isArray(g.coordinates)) continue;
+    const t = Date.parse(f.properties?.timestamp);
+    if (out.updated == null && Number.isFinite(t)) out.updated = t;
+    for (const pair of g.coordinates) {
+      if (!Array.isArray(pair) || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) continue;
+      out.points.push([pair[0], pair[1]]);
+    }
+  }
+  return out;
+}
