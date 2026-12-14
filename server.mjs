@@ -1,7 +1,7 @@
 // Local server: static files from public/, plus /api/planes (the ADS-B relay in api/planes.js), /api/arrivals (LTA bus
 // positions, api/arrivals.js), /api/traffic (LTA speeds and incidents, api/traffic.js), /api/carparks (free lots,
 // api/carparks.js), /api/alerts (LTA train service alerts, api/alerts.js) and /api/frequencies (LTA bus headways,
-// api/frequencies.js). Those run as Vercel functions when deployed. Run: node server.mjs (reads LTA_KEY from .env)
+// api/frequencies.js) and /api/places (address search). Those run as Vercel functions when deployed. Run: node server.mjs (reads LTA_KEY from .env)
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
@@ -11,6 +11,7 @@ import traffic from "./api/traffic.js";
 import carparks from "./api/carparks.js";
 import alerts from "./api/alerts.js";
 import frequencies from "./api/frequencies.js";
+import places from "./api/places.js";
 
 try { process.loadEnvFile(); } catch {}   // .env is optional
 
@@ -27,6 +28,7 @@ http.createServer(async (req, res) => {
   if (path === "/api/carparks") return carparks(req, res);
   if (path === "/api/alerts") return alerts(req, res);
   if (path === "/api/frequencies") return frequencies(req, res);
+  if (path === "/api/places") return places(req, res);
   const file = normalize(join(ROOT, path.endsWith("/") ? path + "index.html" : path));
   if (!file.startsWith(ROOT + sep)) { res.writeHead(403); return res.end(); }
   try {

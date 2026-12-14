@@ -531,3 +531,17 @@ export function sdfAlpha(mask, w, h) {
   }
   return out;
 }
+
+// Nominatim rows. Keep a finite point and the first three parts of the name. A non-array is no places.
+export function placeResults(rows) {
+  if (!Array.isArray(rows)) return [];
+  const out = [];
+  for (const row of rows) {
+    const lat = +row?.lat, lon = +row?.lon;
+    const name = String(row?.display_name || "").split(", ").slice(0, 3).join(", ").trim();
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    out.push({ name, lon, lat });
+    if (out.length === 5) break;
+  }
+  return out;
+}

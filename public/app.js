@@ -222,6 +222,8 @@ addEventListener("keydown", (e) => {
 }, true);
 
 map.on("load", async () => {
+  map.addSource("place", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "place-pin", type: "circle", source: "place", paint: { "circle-radius": 8, "circle-color": "#d42e12", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   // the Blender-rendered trains and buses; without them vehicles are drawn as dots
   // weather first: its radar and colour fields lie on the ground, under everything else
   try { app.weather = initWeather(map, app); } catch (e) { console.error("weather", e); }
@@ -256,6 +258,7 @@ map.on("load", async () => {
   // after the speed lines move under the vehicles, so the glow stays under the dots and above those lines
   if (map.getLayer("taxi-heat") && map.getLayer("taxi-dot")) map.moveLayer("taxi-heat", "taxi-dot");
   app.weather?.raise();
+  if (map.getLayer("place-pin")) map.moveLayer("place-pin");
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
   app.night = initNight(map, app);
@@ -339,15 +342,77 @@ map.on("moveend", () => {
 document.getElementById("wx").addEventListener("click", (e) => { if (e.target.closest("[data-wx]")) writeHash(); });
 onCardOpen(writeHash);
 
-// ---- search: a bus number, a 5-digit stop code, a station name or code, or a stop name ----
-document.getElementById("search").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const q = document.getElementById("q").value.trim();
-  if (!q) return;
-  const busLike = /^(bus\s+)?\d{1,5}[A-Z]?$/i.test(q);   // "190", "Bus 961M", stop code "08057"
-  const found = busLike ? app.bus?.search(q) : app.rail?.search(q) || app.bus?.search(q);
-  if (!found) showCard(`<h2>Nothing found</h2><p class="sub">No station, bus service or stop matches “${esc(q)}”.</p>`);
+// ---- search: a station, a bus, a stop, or a place in Singapore ----
+const qInput = document.getElementById("q"), hits = document.getElementById("hits");
+let placeTimer = 0, placeGen = 0, lastPlaces = [];
+function localHits(q) {
+  const s = q.toLowerCase();
+  const names = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])];
+  return names.filter((n) => n.toLowerCase().includes(s)).slice(0, 5);
+}
+function openQuery(q) {
+  const busLike = /^(bus\s+)?\d{1,5}[A-Z]?$/i.test(q);
+  return busLike ? app.bus?.search(q) : app.rail?.search(q) || app.bus?.search(q);
+}
+function showPlace(p) {
+  const src = map.getSource("place");
+  if (src) src.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }] });
+  map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 16) });
+  showCard(`<h2>${esc(p.name)}</h2><p class="note">Place: OpenStreetMap</p>`);
+}
+function paintHits(q) {
+  const local = q.length >= 2 ? localHits(q) : [];
+  const rows = [
+    ...local.map((n) => `<li><button type="button" data-find="${esc(n)}">${esc(n)}<span class="kind">On the map</span></button></li>`),
+    ...lastPlaces.map((p) => `<li><button type="button" data-place="${p.lon},${p.lat}"><span class="nm">${esc(p.name)}</span><span class="kind">Place</span></button></li>`),
+  ];
+  hits.innerHTML = rows.join("");
+  hits.hidden = !rows.length;
+}
+async function loadPlaces(q) {
+  const gen = ++placeGen;
+  try {
+    const r = await fetch("/api/places?q=" + encodeURIComponent(q));
+    const j = r.ok ? await r.json() : { places: [] };
+    if (gen !== placeGen || qInput.value.trim() !== q) return;
+    lastPlaces = Array.isArray(j.places) ? j.places : [];
+  } catch {
+    if (gen !== placeGen) return;
+    lastPlaces = [];
+  }
+  paintHits(q);
+}
+qInput.addEventListener("input", () => {
+  const q = qInput.value.trim();
+  lastPlaces = [];
+  paintHits(q);
+  clearTimeout(placeTimer);
+  if (q.length < 2) return;
+  placeTimer = setTimeout(() => loadPlaces(q), 350);
 });
+hits.addEventListener("click", (e) => {
+  const find = e.target.closest("[data-find]");
+  const place = e.target.closest("[data-place]");
+  if (find) { hits.hidden = true; openQuery(find.dataset.find); return; }
+  if (!place) return;
+  const [lon, lat] = place.dataset.place.split(",").map(Number);
+  const name = place.querySelector(".nm")?.textContent || "";
+  hits.hidden = true;
+  if (Number.isFinite(lon) && Number.isFinite(lat)) showPlace({ name, lon, lat });
+});
+document.getElementById("search").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = qInput.value.trim();
+  hits.hidden = true;
+  if (!q) return;
+  if (openQuery(q)) return;
+  clearTimeout(placeTimer);
+  await loadPlaces(q);
+  hits.hidden = true;
+  if (lastPlaces[0]) return showPlace(lastPlaces[0]);
+  showCard(`<h2>Nothing found</h2><p class="sub">No station, bus, stop or place matches “${esc(q)}”.</p>`);
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#search")) hits.hidden = true; });
 
 // ---- links inside cards and the legend ----
 document.addEventListener("click", (e) => {
@@ -423,7 +488,8 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li>
     <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li>
     <li><b>Train service alerts</b>: LTA DataMall, about every 90 seconds. The key stays on the server.</li>
-    <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li></ul>
+    <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li>
+    <li><b>Places</b>: OpenStreetMap, via Nominatim. A search for an address, postcode or building stays on the server.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>

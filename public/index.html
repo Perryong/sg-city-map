@@ -20,8 +20,9 @@
   <header class="bar">
     <strong class="brand">Small SG</strong>
     <form id="search" autocomplete="off">
-      <input id="q" list="suggest" placeholder="MRT station, bus no. or stop code" aria-label="Search">
+      <input id="q" list="suggest" placeholder="Station, bus, stop or place" aria-label="Search" autocomplete="off">
       <datalist id="suggest"></datalist>
+      <ul id="hits" hidden></ul>
     </form>
     <div class="toggles" role="group" aria-label="Layers">
       <label><input type="checkbox" data-group="rail" checked> MRT/LRT</label>
