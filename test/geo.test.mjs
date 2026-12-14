@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints } from "../public/geo.js";
+import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints, sunAltitude, isNight } from "../public/geo.js";
 
 test("metres: one degree of latitude is ~111 km", () => assert.ok(Math.abs(metres([103.8, 1], [103.8, 2]) - 111195) < 50));
 
@@ -280,6 +280,19 @@ test("psiBand: Good through Hazardous at the NEA cuts, null when the value is no
   assert.equal(psiBand(201), "Very unhealthy");
   assert.equal(psiBand(301), "Hazardous");
   assert.equal(psiBand(Number.NaN), null);
+});
+
+test("sunAltitude: 13:00 SGT on 14 Dec 2026 is day, 20:30 SGT is night, a bad date is null", () => {
+  const noon = new Date("2026-12-14T05:00:00.000Z");
+  const evening = new Date("2026-12-14T12:30:00.000Z");
+  assert.ok(sunAltitude(noon) > 0);
+  assert.equal(isNight(noon), false);
+  assert.ok(sunAltitude(evening) < -0.833);
+  assert.equal(isNight(evening), true);
+  for (const bad of [new Date("nope"), new Date(NaN), null, undefined, "2026-12-14T12:30:00.000Z"]) {
+    assert.equal(sunAltitude(bad), null);
+    assert.equal(isNight(bad), false);
+  }
 });
 
 test("taxiPositions: a Point geometry is ignored", () => {

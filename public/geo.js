@@ -291,6 +291,28 @@ export function psiBand(n) {
   for (const [upto, name] of PSI_BANDS) if (n <= upto) return name;
 }
 
+// Degrees above the horizon at Singapore (1.3521 N, 103.8198 E). Geometric centre of the sun.
+// A value that is not a Date, or an invalid Date, is null.
+const SUN_LAT = 1.3521, SUN_LON = 103.8198, OBLIQUITY = 23.4397 * RAD;
+export function sunAltitude(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
+  const days = date.getTime() / 86400000 - 0.5 + 2440588 - 2451545;
+  const mean = (357.5291 + 0.98560028 * days) * RAD;
+  const centre = (1.9148 * Math.sin(mean) + 0.02 * Math.sin(2 * mean) + 0.0003 * Math.sin(3 * mean)) * RAD;
+  const lambda = mean + centre + 102.9372 * RAD + Math.PI;
+  const decl = Math.asin(Math.sin(lambda) * Math.sin(OBLIQUITY));
+  const ra = Math.atan2(Math.sin(lambda) * Math.cos(OBLIQUITY), Math.cos(lambda));
+  const hour = (280.16 + 360.9856235 * days) * RAD + SUN_LON * RAD - ra;
+  const phi = SUN_LAT * RAD;
+  return Math.asin(Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(hour)) / RAD;
+}
+
+// True when the sun is below -0.833°, the usual sunrise and sunset with refraction. Null altitude is false.
+export function isNight(date) {
+  const alt = sunAltitude(date);
+  return alt != null && alt < -0.833;
+}
+
 // LTA incidents. A row with no place, or with nothing to say, is left out.
 export function incidentPoints(rows) {
   if (!Array.isArray(rows)) return [];
