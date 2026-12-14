@@ -1,7 +1,7 @@
 // Weather from NEA (data.gov.sg, Singapore Open Data Licence): the rain radar every 5 min, and wind, temperature and
 // humidity from its ~17 weather stations every minute. Each is a layer on the map, switched by the pills on the left;
 // the timeline steps back through the last 3 hours. Air is the latest regional PSI and the UV index. The timeline leaves it alone.
-import { idw, ramp, airReading, psiBand } from "./geo.js";
+import { idw, ramp, airReading, psiBand, rainStreak } from "./geo.js";
 import { showCard, esc } from "./ui.js";
 
 const API = "https://api-open.data.gov.sg/v2/real-time/api/";
@@ -134,7 +134,10 @@ export function initWeather(map, app) {
   // ---- drawing a moment ----
   let shown = null, shownKey = null;   // the station readings on the map, and which moment they are
   const pictures = { "wx-rain": BLANK, "wx-field": BLANK };   // source -> the url it shows, so an unchanged picture isn't reloaded
-  const picture = (id, url, coordinates) => { if (pictures[id] !== url) { pictures[id] = url; map.getSource(id).updateImage({ url, coordinates }); } };
+  const picture = (id, url, coordinates) => {
+    if (id === "wx-rain") watchRain(url);
+    if (pictures[id] !== url) { pictures[id] = url; map.getSource(id).updateImage({ url, coordinates }); }
+  };
   function drawStations(m, key) {
     shown = m; shownKey = key;
     map.getSource("wx-stations").setData(fc((m?.stations || []).map((s) => ({
@@ -193,9 +196,14 @@ export function initWeather(map, app) {
     return [uv[i], uv[i + 1]];
   };
   const flow = Object.assign(document.createElement("canvas"), { className: "wx-flow" });
+  const streaks = Object.assign(document.createElement("canvas"), { className: "wx-flow wx-streaks" });
   map.getCanvasContainer().after(flow);
-  const fctx = flow.getContext("2d"), dpr = devicePixelRatio || 1;
-  const fit = () => { const c = map.getCanvas(); flow.width = c.clientWidth * dpr; flow.height = c.clientHeight * dpr; fctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  flow.after(streaks);
+  const fctx = flow.getContext("2d"), sctx = streaks.getContext("2d"), dpr = devicePixelRatio || 1;
+  const fit = () => {
+    const c = map.getCanvas(), w = c.clientWidth * dpr, h = c.clientHeight * dpr;
+    for (const [cv, ctx] of [[flow, fctx], [streaks, sctx]]) { cv.width = w; cv.height = h; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  };
   fit(); map.on("resize", fit);
   const wipe = () => fctx.clearRect(0, 0, flow.width, flow.height);
   map.on("move", wipe);   // trails drawn for the old view would smear
@@ -232,6 +240,134 @@ export function initWeather(map, app) {
     }
   })();
 
+  // ---- rain streaks, on their own canvas (the wind canvas stays wind) ----
+  // The radar picture for this timeline moment. A dry pixel draws nothing. Heavier rain is longer, more opaque,
+  // and appears more often. Each streak leans with the wind already estimated at that point.
+  // The loop runs only while Rain radar is on, the tab is visible, and reduced motion is off.
+  let rainUrl = null, rainGen = 0, rainImg = null, rainFrame = 0;
+  const drops = Array.from({ length: 900 }, () => ({ lon: 0, lat: 0, life: 0 }));
+  // NEA's radar is a transparent PNG. Colour runs cyan (light) through green, yellow and red to magenta (heavy).
+  function rainIntensity(r, g, b, a) {
+    if (a < 128) return 0;
+    if (r > 120 && g < 80 && b > 40) return Math.min(1, 0.9 + b / 850);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    if (!d) return 0;
+    const hue = (max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    const h = ((hue * 60) % 360 + 360) % 360;
+    if (h >= 160) return Math.max(0, (190 - Math.min(h, 190)) / 80);
+    if (h >= 70) return 0.25 + ((160 - h) / 90) * 0.25;
+    if (h >= 40) return 0.5 + ((70 - h) / 30) * 0.2;
+    if (h >= 8) return 0.7 + ((40 - h) / 32) * 0.15;
+    return 0.88;
+  }
+  function intensityAt(lon, lat) {
+    const img = rainImg;
+    if (!img) return 0;
+    const west = RADAR[0][0], east = RADAR[1][0], north = RADAR[0][1], south = RADAR[2][1];
+    const x = ((lon - west) / (east - west)) * img.w, y = ((north - lat) / (north - south)) * img.h;
+    if (x < 0 || y < 0 || x >= img.w || y >= img.h) return 0;
+    const i = (Math.floor(y) * img.w + Math.floor(x)) * 4;
+    return rainIntensity(img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]);
+  }
+  // rainStreak treats +x as east on a north-up screen. Measure the wind the way the wind streaks do, and pass that
+  // screen direction as east and north, so the map's bearing slants the streak. The fall stays down the screen.
+  function screenWind(lon, lat) {
+    const w = windAt(lon, lat);
+    if (!w) return null;
+    const speed = Math.hypot(w[0], w[1]);
+    if (speed < 1e-6) return [0, 0];
+    const k = Math.cos(lat * Math.PI / 180);
+    const a = map.project([lon, lat]);
+    const b = map.project([lon + (w[0] / speed) * 1e-4 / k, lat + (w[1] / speed) * 1e-4]);
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+    return [(dx / len) * speed, -(dy / len) * speed];
+  }
+  function watchRain(url) {
+    if (url === rainUrl) return;
+    rainUrl = url; rainImg = null;
+    for (const p of drops) p.life = 0;
+    stopRain();
+    const gen = ++rainGen;
+    if (!url || url === BLANK) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (gen !== rainGen) return;
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      try {
+        const px = g.getImageData(0, 0, c.width, c.height);
+        rainImg = { data: px.data, w: px.width, h: px.height };
+      } catch { return; }
+      armMotion();
+      startRain();
+    };
+    img.src = url;
+  }
+  function raining() { return on.rain && rainImg && !still.matches && !document.hidden; }
+  function stopRain() {
+    cancelAnimationFrame(rainFrame); rainFrame = 0;
+    sctx.globalAlpha = 1;
+    sctx.clearRect(0, 0, streaks.width, streaks.height);
+  }
+  function placeDrop(p, viewW, viewH) {
+    const ll = map.unproject([Math.random() * viewW, Math.random() * viewH]);
+    const intensity = intensityAt(ll.lng, ll.lat);
+    if (!rainStreak(intensity, null) || Math.random() > intensity) return false;
+    p.lon = ll.lng; p.lat = ll.lat; p.life = 18 + Math.random() * 22;
+    return true;
+  }
+  function drawRain() {
+    const viewW = streaks.width / dpr, viewH = streaks.height / dpr;
+    sctx.globalAlpha = 1;
+    sctx.clearRect(0, 0, streaks.width, streaks.height);
+    sctx.lineWidth = 1.15; sctx.lineCap = "round"; sctx.strokeStyle = "#f4f8ff";
+    let born = 0;
+    for (const p of drops) {
+      if (p.life <= 0) {
+        if (born >= 30 || viewW < 2 || viewH < 2) continue;
+        born++;
+        if (!placeDrop(p, viewW, viewH)) continue;
+      }
+      const intensity = intensityAt(p.lon, p.lat);
+      const streak = rainStreak(intensity, screenWind(p.lon, p.lat));
+      if (!streak) { p.life = 0; continue; }
+      const a = map.project([p.lon, p.lat]);
+      if (!Number.isFinite(a.x) || a.x < -40 || a.y < -40 || a.x > viewW + 40 || a.y > viewH + 40) { p.life = 0; continue; }
+      sctx.globalAlpha = streak.alpha;
+      sctx.beginPath(); sctx.moveTo(a.x, a.y); sctx.lineTo(a.x + streak.dx, a.y + streak.dy); sctx.stroke();
+      const to = map.unproject([a.x + streak.dx * 0.38, a.y + streak.dy * 0.38]);
+      p.lon = to.lng; p.lat = to.lat; p.life--;
+    }
+    sctx.globalAlpha = 1;
+  }
+  function rainTick() {
+    if (!raining()) return stopRain();
+    drawRain();
+    rainFrame = requestAnimationFrame(rainTick);
+  }
+  function startRain() {
+    if (rainFrame || !raining()) return;
+    rainFrame = requestAnimationFrame(rainTick);
+  }
+  // A media-query list created while the map is still loading stops receiving changes afterwards.
+  // Arm a new one once the radar picture is in, and again after each change.
+  let motionGen = 0;
+  function armMotion() {
+    const gen = ++motionGen;
+    const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    mq.addEventListener("change", () => {
+      if (gen !== motionGen) return;
+      if (mq.matches || document.hidden) stopRain();
+      else startRain();
+      armMotion();
+    }, { once: true });
+  }
+  armMotion();
+  document.addEventListener("visibilitychange", () => (document.hidden ? stopRain() : startRain()));
+
   // ---- the pills, legends and timeline ----
   const pills = [...document.querySelectorAll("#wx [data-wx]")], legend = document.getElementById("wx-legend");
   const timeline = document.getElementById("timeline"), slider = document.getElementById("wx-time"), when = document.getElementById("wx-when"), play = document.getElementById("wx-play");
@@ -259,6 +395,7 @@ export function initWeather(map, app) {
     timeline.hidden = !(on.wind || on.rain || on.temp || on.hum);
     app.night?.apply();
     drawField();
+    if (on.rain) startRain(); else stopRain();
   }
   async function refreshAir() {
     const gen = ++airGen;

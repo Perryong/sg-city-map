@@ -118,7 +118,7 @@ test("project: the nearest point on the line, not just the nearest vertex", () =
 
 test("trainDistances: a zero-length path runs no trains", () => assert.deepEqual(trainDistances(0, false, 10, 300, 5), []));
 
-import { idw, ramp } from "../public/geo.js";
+import { idw, ramp, rainStreak } from "../public/geo.js";
 
 test("idw: a station's own spot is its reading, between two it blends, nearer counts more", () => {
   const st = [{ lon: 103.8, lat: 1.3, v: 26 }, { lon: 103.9, lat: 1.3, v: 32 }];
@@ -133,6 +133,31 @@ test("ramp: colour between stops, clamped at the ends", () => {
   assert.deepEqual(ramp(stops, 5), [128, 68, 0]);
   assert.deepEqual(ramp(stops, -3), [0, 0, 0]);
   assert.deepEqual(ramp(stops, 99), [255, 136, 0]);
+});
+
+test("rainStreak: dry air and a bad intensity draw nothing", () => {
+  assert.equal(rainStreak(0, null), null);
+  assert.equal(rainStreak(0.079, [4, 1]), null);
+  assert.equal(rainStreak(Number.NaN, null), null);
+  assert.equal(rainStreak(Number.POSITIVE_INFINITY, [1, 0]), null);
+  assert.equal(rainStreak(Number.NEGATIVE_INFINITY, null), null);
+  assert.ok(rainStreak(0.08, null));
+});
+
+test("rainStreak: heavy rain is a longer, more opaque streak than light rain", () => {
+  const light = rainStreak(0.2, null), heavy = rainStreak(1, null);
+  assert.ok(Math.hypot(heavy.dx, heavy.dy) > Math.hypot(light.dx, light.dy));
+  assert.ok(heavy.alpha > light.alpha && heavy.alpha <= 1);
+});
+
+test("rainStreak: an east wind slants right, and no wind falls straight down", () => {
+  const east = rainStreak(0.5, [6, 0]);
+  assert.ok(east.dx > 0 && east.dy > 0);
+  for (const wind of [null, [0, 0]]) {
+    const calm = rainStreak(0.5, wind);
+    assert.equal(calm.dx, 0);
+    assert.ok(calm.dy > 0);
+  }
 });
 
 test("cameraPoints: reads each camera, skips ones without a place or photo", () => {
