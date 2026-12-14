@@ -10,9 +10,23 @@ html, body { margin: 0; height: 100%; background: var(--paper); }
 .status, #wx-when, #card td { font-variant-numeric: tabular-nums; }
 #map { position: fixed; inset: 0; }
 
+#top {
+  position: fixed; z-index: 2; top: 10px; left: 10px; width: max-content; max-width: calc(100vw - 20px);
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+}
 .bar {
-  position: fixed; top: 10px; left: 10px; width: max-content; max-width: calc(100vw - 20px); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
   padding: 8px 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+#train-alert {
+  display: block; width: 0; min-width: 100%; margin: 0; padding: 5px 12px; border: 1px solid var(--accent); border-radius: 8px;
+  background: #fff6f4; color: var(--accent); font: inherit; font-weight: 600; font-size: 13px; line-height: 1.3;
+  text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: var(--shadow);
+}
+#train-alert[hidden] { display: none; }
+body:has(#train-alert:not([hidden])) #wx { margin-top: 40px; }
+@media (min-width: 641px) {
+  body:has(#train-alert:not([hidden])) #card { top: 116px; }
 }
 .brand { flex: none; white-space: nowrap; font-size: 16px; letter-spacing: .02em; }
 .brand::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
@@ -117,7 +131,7 @@ button.follow[aria-pressed="true"]:hover { background: #3a3631; }
 
 @media (max-width: 640px) {
   /* one scrolling row of layer pills, then one row of weather pills, so the map keeps the screen */
-  .bar { right: 10px; width: auto; }
+  #top { right: 10px; width: auto; }
   #search { flex: 1 1 150px; width: auto; }
   .toggles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; font-size: 13px; margin: 0 -12px; padding: 0 12px; flex: 1 1 100%; }
   .toggles label { padding: 0 11px; }

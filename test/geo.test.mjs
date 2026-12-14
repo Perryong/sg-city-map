@@ -409,7 +409,42 @@ test("taxiHeadings: the nearer of two previous taxis is the match", () => {
   assert.equal(b, 200);
 });
 
-import { sdfAlpha } from "../public/geo.js";
+import { trainAlerts, sdfAlpha } from "../public/geo.js";
+
+// Captured 2026-12-14 19:11 SGT. Status 1, with a bus diversion at Woodlands in Message.
+const liveStatus1 = {"odata.metadata":"https://datamall2.mytransport.sg/ltaodataservice/$metadata#TrainServicesAlerts","value":{"Status":1,"AffectedSegments":[],"Message":[{"Content":"14/12/2026 09:42-Bus services 170 and 170X have been diverted from Woodlands Road to ply along Woodlands Avenue 3 and Woodlands Centre Road in the Woodlands Direction, due to heavy traffic entering Woodlands Checkpoint. 4 bus stops skipped: BS 46021, BS 46031, BS 46041 & BS 46051.","CreatedDate":"2026-12-14 09:43:42"}]}};
+
+test("trainAlerts: today's normal feed keeps no banner text", () => {
+  const a = trainAlerts(liveStatus1);
+  assert.equal(a.normal, true);
+  assert.deepEqual(a.messages, []);
+  assert.deepEqual(a.segments, []);
+});
+
+test("trainAlerts: a disruption names the line, the stations and the message", () => {
+  const body = {
+    Status: 2,
+    AffectedSegments: [{ Line: "NSL", Direction: "Both", Stations: "JUR,YIS", FreePublicBus: "No", FreeMRTShuttle: "Free shuttle buses" }],
+    Message: [{ Content: "No train service between Jurong East and Yishun.", CreatedDate: "2026-12-14 19:11:00" }],
+  };
+  const want = {
+    normal: false,
+    messages: ["No train service between Jurong East and Yishun."],
+    segments: [{ line: "NSL", stations: ["JUR", "YIS"], shuttle: "Free shuttle buses" }],
+  };
+  assert.deepEqual(trainAlerts(body), want);
+  assert.deepEqual(trainAlerts({ value: body }), want);
+  const gaps = trainAlerts({ Status: 2, AffectedSegments: [{ Line: "NSL", Stations: "JUR,, YIS," }], Message: body.Message });
+  assert.deepEqual(gaps.segments[0].stations, ["JUR", "YIS"]);
+});
+
+test("trainAlerts: a missing body is normal service", () => {
+  for (const json of [undefined, null, {}, { value: null }]) {
+    assert.deepEqual(trainAlerts(json), { normal: true, messages: [], segments: [] });
+  }
+});
+
+
 test("sdfAlpha: a disc's edge is 191, its middle is solid and it fades to 0 about 6 px outside", () => {
   const S = 40, r = 8, mask = Array.from({ length: S * S }, (_, i) => Math.hypot((i % S) + 0.5 - 20, Math.floor(i / S) + 0.5 - 20) <= r);
   const a = sdfAlpha(mask, S, S), at = (x, y) => a[y * S + x];
