@@ -46,6 +46,8 @@ map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "poin
 // Drag, Escape, and the button clear it. Pitch and zoom do not.
 const FOLLOW_KINDS = new Set(["train", "sim-bus", "live-bus", "plane"]);
 let followed = null, easedAt = 0, raf = 0, pitching = false;
+app.following = () => followed;
+app.cameraFollow = false;
 
 function vehicleAt(target) {
   let p = null;
@@ -69,6 +71,7 @@ function setFollow(next) {
   syncFollowButton();
   if (!followed) {
     easedAt = 0;
+    if (prev?.kind === "live-bus" && String(prev.id).startsWith("s:")) app.bus?.release?.(prev.id);
     if (!cameraBusy()) map.stop();
     return;
   }
@@ -84,7 +87,11 @@ function followFrame(now) {
   const cmd = followEase(now, easedAt, cameraBusy(), [c.lng, c.lat], pos);
   easedAt = now;
   // jumpTo applies this frame's blend. easeTo would restart its curve every call.
-  if (cmd) map.jumpTo({ center: cmd.center });
+  if (cmd) {
+    app.cameraFollow = true;
+    map.jumpTo({ center: cmd.center });
+    app.cameraFollow = false;
+  }
   raf = requestAnimationFrame(followFrame);
 }
 onCardRender(syncFollowButton);
