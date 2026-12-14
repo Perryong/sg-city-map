@@ -12,7 +12,9 @@ import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
 import { followStep, followEase } from "./follow.js";
 import { writeView, readView } from "./geo.js";
-import { showCard, esc, onCardRender, onCardOpen, cardSel } from "./ui.js";
+import { nearMe, formatDistance, nextArrival, howSoon } from "./near.js";
+import { busLoad } from "./bus-load.js";
+import { showCard, updateCard, isOpen, esc, onCardRender, onCardOpen, cardSel } from "./ui.js";
 
 // A failed registration must not stop the map. The page still loads without the worker.
 if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -27,7 +29,8 @@ const map = new maplibregl.Map({
 // the line list starts open only where there is room for it beside the weather pills
 document.getElementById("lines").open = innerHeight > 760;
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
-map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
+const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } });
+map.addControl(locate, "bottom-right");
 
 // layers register their click handlers here; a click goes to the first registered layer under the pointer
 // (planes, then cameras, incidents, carparks, then trains, stations and stops), so one click never opens two cards.
@@ -45,6 +48,106 @@ const hit = (point) => {
 };
 map.on("click", (e) => { const r = hit(e.point); if (r) r.h.fn(r.f); });
 map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "pointer" : ""; });
+
+// A position from the existing locate control opens one Near me card. A denied or failed
+// locate stays that control's own message. A later position refreshes the card only while
+// it is still open. The browser keeps the coordinates. The only request is the stop codes.
+let nearId = 0, nearPending = false, nearAt = null, nearTicket = 0, nearCache = null, nearShown = "";
+function sourceFeatures(id) {
+  const data = map.getSource(id)?._data;
+  return data && Array.isArray(data.features) ? data.features : [];
+}
+function taxiCoords() {
+  const out = [];
+  for (const f of sourceFeatures("taxis")) {
+    const c = f.geometry?.coordinates;
+    if (Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])) out.push([c[0], c[1]]);
+  }
+  return out;
+}
+function carparkPlaces() {
+  const out = [];
+  for (const f of sourceFeatures("carparks")) {
+    const c = f.geometry?.coordinates, p = f.properties || {};
+    if (!Array.isArray(c) || p.id == null || p.id === "") continue;
+    out.push({ id: String(p.id), name: p.name || "", coord: [c[0], c[1]], cars: p.cars });
+  }
+  return out;
+}
+function pickNear(origin) {
+  const stops = (app.bus?.nearby(origin, 400) || []).map((s) => ({ code: s.code, name: s.name, coord: [s.lon, s.lat] }));
+  return nearMe({ origin, stops, taxis: taxiCoords(), carparks: carparkPlaces() });
+}
+function busDetail(stop, state) {
+  const dist = formatDistance(stop.dist);
+  if (state.loading || state.failed || !state.arrivals) return dist;
+  const next = nextArrival(state.arrivals[stop.code]);
+  if (!next) return `${dist} · No bus due`;
+  const bit = [next.no, howSoon(next.eta, Date.now()), busLoad(next.load).label].filter(Boolean).join(" · ");
+  return `${dist} · ${bit}`;
+}
+function nearGroup(title, empty, rows) {
+  return `<h3>${title}</h3>${rows || `<p class="sub">${empty}</p>`}`;
+}
+function nearHtml(picked, state) {
+  const stops = picked.stops.map((s) => `<li><button class="link" data-stop="${esc(s.code)}">${esc(s.name)}</button> <span class="sub">${esc(busDetail(s, state))}</span></li>`).join("");
+  const taxis = picked.taxis.map((t) => `<li data-taxi="${t.coord[0].toFixed(6)},${t.coord[1].toFixed(6)}"><button class="link">Free taxi</button> <span class="sub">${esc(formatDistance(t.dist))}</span></li>`).join("");
+  const parks = picked.carparks.map((p) => {
+    const lots = p.cars == null ? "lots unknown" : `${Number(p.cars).toLocaleString("en-SG")} free`;
+    return `<li data-carpark="${esc(p.id)}"><button class="link">${esc(p.name || p.id)}</button> <span class="sub">${esc(`${formatDistance(p.dist)} · ${lots}`)}</span></li>`;
+  }).join("");
+  const note = state.loading ? `<p class="sub">Loading arrivals…</p>` : state.failed ? `<p class="sub">Arrivals are unavailable right now.</p>` : "";
+  return `<h2>Near me</h2>${nearGroup("Next buses", "No stops within 400 m.", stops && `<ul>${stops}</ul>${note}`)}${nearGroup("Free taxis", "No free taxis within 800 m.", taxis && `<ul>${taxis}</ul>`)}${nearGroup("Carparks", "No carparks within 800 m.", parks && `<ul>${parks}</ul>`)}`;
+}
+function paintNear(html) {
+  if (html === nearShown && isOpen(nearId)) return;
+  nearShown = html;
+  if (isOpen(nearId)) updateCard(nearId, html);
+  else nearId = showCard(html, () => { nearId = 0; nearShown = ""; });
+}
+async function showNear(origin, force) {
+  const ticket = ++nearTicket;
+  const picked = pickNear(origin);
+  const codes = picked.stops.map((s) => String(s.code)).filter((c) => /^\d{5}$/.test(c));
+  if (!codes.length) { paintNear(nearHtml(picked, {})); return; }
+  const key = codes.join(",");
+  if (!force && nearCache?.key === key && Date.now() - nearCache.at < 20000) { paintNear(nearHtml(picked, nearCache)); return; }
+  paintNear(nearHtml(picked, { loading: true }));
+  let result;
+  try {
+    const r = await fetch("/api/arrivals?stops=" + key);
+    if (!r.ok) throw new Error(String(r.status));
+    const j = await r.json();
+    const arrivals = j?.stops && typeof j.stops === "object" && !Array.isArray(j.stops) ? j.stops : {};
+    result = { key, at: Date.now(), failed: false, arrivals };
+  } catch {
+    result = { key, at: Date.now(), failed: true, arrivals: null };
+  }
+  if (ticket !== nearTicket) return;
+  nearCache = result;
+  if (isOpen(nearId)) paintNear(nearHtml(picked, result));
+}
+function originFrom(e) {
+  const c = e?.coords || e?.data?.coords;
+  if (!c || !Number.isFinite(c.longitude) || !Number.isFinite(c.latitude)) return null;
+  return [c.longitude, c.latitude];
+}
+locate.on("trackuserlocationstart", () => {
+  nearPending = true;
+  if (!nearAt) return;
+  nearPending = false;
+  showNear(nearAt, true);
+});
+locate.on("trackuserlocationend", () => { nearPending = false; });
+locate.on("geolocate", (e) => {
+  const at = originFrom(e);
+  if (!at) return;
+  nearAt = at;
+  if (!nearPending && !isOpen(nearId)) return;
+  const force = nearPending;
+  nearPending = false;
+  showNear(at, force);
+});
 
 // One vehicle, or none. Each frame reads its [lon, lat] and blends the camera toward it.
 // Drag, Escape, and the button clear it. Pitch and zoom do not.
@@ -253,12 +356,19 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
-  const t = e.target.closest("[data-stop],[data-service],[data-station],[data-line]");
+  const taxi = e.target.closest("[data-taxi]");
+  if (taxi) {
+    const [lon, lat] = taxi.dataset.taxi.split(",").map(Number);
+    if (Number.isFinite(lon) && Number.isFinite(lat)) map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
+    return;
+  }
+  const t = e.target.closest("[data-stop],[data-service],[data-station],[data-line],[data-carpark]");
   if (!t) return;
   if (t.dataset.stop) app.bus?.showStop(t.dataset.stop);
   else if (t.dataset.service) app.bus?.showService(t.dataset.service);
   else if (t.dataset.station) app.rail?.showStation(+t.dataset.station);
   else if (t.dataset.line) app.rail?.showLine(t.dataset.line);
+  else if (t.dataset.carpark) app.carparks?.open(t.dataset.carpark);
 });
 
 // ---- status line: Singapore time, the weather, what's moving ----
