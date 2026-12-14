@@ -116,7 +116,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
     <li><b>Weather in the status line</b>: Open-Meteo.</li>
     <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
-    <li>Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li></ul>
+    <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
