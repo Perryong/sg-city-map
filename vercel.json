@@ -3,5 +3,11 @@
   "framework": null,
   "buildCommand": "",
   "outputDirectory": "public",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "headers": [
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [{ "key": "Content-Type", "value": "application/manifest+json" }]
+    }
+  ]
 }

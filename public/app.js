@@ -14,6 +14,9 @@ import { followStep, followEase } from "./follow.js";
 import { writeView, readView } from "./geo.js";
 import { showCard, esc, onCardRender, onCardOpen, cardSel } from "./ui.js";
 
+// A failed registration must not stop the map. The page still loads without the worker.
+if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
+
 const map = new maplibregl.Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/liberty",

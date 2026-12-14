@@ -5,6 +5,8 @@
 A live map of Singapore, after [Small SF](https://smallsf.com) (see `research/smallsf/REPORT.md`): a tilted 3D city with
 its MRT and LRT, every bus route and stop with live arrivals, and the planes overhead.
 
+The page can be installed on a phone's home screen and opens full screen. Live data is always fetched fresh.
+
 ```sh
 npm start          # http://localhost:8000  (Node 22+, no dependencies)
 npm test           # geometry checks
