@@ -27,7 +27,8 @@ function collection(list, places) {
 
 function card(p) {
   const rows = p.lots.map((lot) => `<tr><td>${esc(LOT[lot.type] ?? lot.type)}</td><td><b>${Number(lot.free).toLocaleString("en-SG")}</b></td></tr>`).join("");
-  return `<h2>${esc(p.name)}</h2><p class="sub">${esc(p.area)}</p><table>${rows}</table>
+  const area = p.area?.trim() ? `<p class="sub">${esc(p.area)}</p>` : "";
+  return `<h2>${esc(p.name)}</h2>${area}<table>${rows}</table>
     <p class="note">LTA publishes how many lots are free, not how many there are, so the colour is the number of free car lots.</p>
     <p class="note">Carparks: LTA DataMall</p>`;
 }
