@@ -36,7 +36,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 A bus service opens as a line diagram, after busrouter.sg: both directions side by side, with stops facing each other
 across the road on one row (LTA numbers them alike: 62129 faces 62121), and the route drawn on the map with a pin at each
 end. The weather pills on the left switch the rain radar, wind arrows and the temperature or humidity readings (with
-an estimated colour field between stations); the timeline steps back 3 hours in 15-minute steps. Air shows each region's latest 24-hour PSI and adds the UV index to the legend. The timeline does not move those labels. data.gov.sg allows an
+an estimated colour field between stations); the timeline steps back 3 hours in 15-minute steps. Day and night follow the sun at Singapore. The weather timeline uses the moment it is showing. Air shows each region's latest 24-hour PSI and adds the UV index to the legend. The timeline does not move those labels. data.gov.sg allows an
 anonymous visitor about one request every 2.5 s, so the radar for the whole window comes in a few requests while a past
 moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute. Traffic speeds and incidents: LTA DataMall, updated about every 5 minutes. The key stays on the server. Carparks: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server. Click a station, stop, bus, train, plane, incident, carpark, weather station or air region for its card. Search takes a station name or code (`NE6`), a bus number
 (`190`) or a stop code (`08057`). The legend lists every line; click one for its stations in order.
@@ -46,10 +46,10 @@ moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg 
 - `api/planes.js`: the ADS-B relay (those feeds block browser calls), at most one upstream request per 5 s; a Vercel
   function when deployed
 - `server.mjs`: the local server: `public/` plus the relay
-- `public/app.js`: map, search, layer switches, click routing, status line
-- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`, `taxis.js`, `traffic.js`, `carparks.js`: one module per layer
+- `public/app.js`: map, search, layer switches, click routing, status line, day and night
+- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`, `taxis.js`, `traffic.js`, `carparks.js`, `night.js`: one module per layer
 - `public/sprites.js`: cuts the Blender sprite sheets into map images and sizes them by zoom
-- `public/geo.js`: distances, bearings, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, regional PSI readings, sprite frames
+- `public/geo.js`: distances, bearings, sun altitude, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, regional PSI readings, sprite frames
   and turns from the on-screen direction of travel, putting a live bus on its road (which way it is going comes from
   its stops, then from how it moves), LTA speed bands, incidents and carpark lots, the two-direction stop diagram (tested in `test/`)
 

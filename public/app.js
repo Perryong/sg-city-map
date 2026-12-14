@@ -8,6 +8,7 @@ import { initTaxis } from "./taxis.js";
 import { initTraffic } from "./traffic.js";
 import { initCarparks } from "./carparks.js";
 import { initWeather } from "./weather.js";
+import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
 import { showCard, esc } from "./ui.js";
 
@@ -75,6 +76,7 @@ map.on("load", async () => {
   app.weather?.raise();
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
+  app.night = initNight(map, app);
 });
 
 // ---- layer switches ----
@@ -141,6 +143,7 @@ weather(); setInterval(weather, 10 * 60000);
 
 document.getElementById("about-btn").addEventListener("click", () => showCard(`<h2>About Small SG</h2>
   <p>A live map of Singapore, after <a href="https://smallsf.com" target="_blank" rel="noopener">Small SF</a>.</p>
+  <p>Day and night follow the sun at Singapore. The weather timeline uses the moment it is showing.</p>
   <h3>Live</h3><ul>
     <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg); zoomed in, the buses around the view come straight from LTA DataMall.</li>
     <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>

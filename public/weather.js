@@ -257,6 +257,7 @@ export function initWeather(map, app) {
     map.setLayoutProperty("wx-field", "visibility", field() ? "visible" : "none");
     paintLegend();
     timeline.hidden = !(on.wind || on.rain || on.temp || on.hum);
+    app.night?.apply();
     drawField();
   }
   async function refreshAir() {
@@ -302,6 +303,7 @@ export function initWeather(map, app) {
   let at = STEPS;
   function show(i) {
     at = i; slider.value = i;
+    app.night?.apply();
     const t = momentAt(i), key = t ?? "now", still = () => at === i, label = t ? sgtTime(t) : "Now";
     when.textContent = label;
     // rain: the radar picture at (or just before) that moment
@@ -365,6 +367,11 @@ export function initWeather(map, app) {
   app.onClick("air-label", showAir);
   // once everything else is on the map: the station readings go on top, and their clicks come after vehicles'
   return {
+    // Milliseconds of the past moment on the timeline, or null when it is on now or hidden. Night reads this.
+    shownInstant() {
+      if (timeline.hidden) return null;
+      return momentAt(at);
+    },
     raise() {
       for (const id of ["wx-temp", "wx-hum", "wx-wind", "air-label"]) map.moveLayer(id);
       for (const id of ["wx-wind", "wx-temp", "wx-hum"]) app.onClick(id, showStation);
