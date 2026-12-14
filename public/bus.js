@@ -232,7 +232,7 @@ export async function initBus(map, app, sprites) {
       } catch { if (alive) updateCard(id, `${head}<p class="sub">Arrivals are unavailable right now.</p>`); }
       if (alive) timer = setTimeout(refresh, 20000);
     }
-    id = showCard(`${head}<p class="sub">Loading arrivals…</p>`, () => { alive = false; clearTimeout(timer); clearLive(); });
+    id = showCard(`${head}<p class="sub">Loading arrivals…</p>`, () => { alive = false; clearTimeout(timer); clearLive(); }, { kind: "stop", id: String(code) });
     refresh();
     map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
     return true;
@@ -268,7 +268,7 @@ export async function initBus(map, app, sprites) {
       const sid = bus?.kind === "live-bus" ? String(bus.id) : "";
       const cur = app.following?.();
       if (sid.startsWith("s:") && !(cur?.kind === "live-bus" && cur.id === sid)) { live.delete(sid); drawLive(); }
-    });
+    }, { kind: "service", id: String(no) });
     let all;
     try { all = await routes(); } catch { updateCard(id, `${head}<p class="sub">The route can't be loaded right now.</p>`); return true; }
     if (!isOpen(id)) return true;   // another card opened while the routes downloaded

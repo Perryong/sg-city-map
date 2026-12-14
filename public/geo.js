@@ -379,6 +379,56 @@ export function frequencyBand(now) {
   return "pmOff";
 }
 
+// The share link: a query string without the leading #. Empty and bad values are left out, so one bad field
+// does not throw away the rest. lat/lon are 5 decimals, zoom 2, bearing and pitch 1.
+const VIEW_PLACES = { z: 2, lat: 5, lon: 5, b: 1, p: 1 };
+const VIEW_KINDS = new Set(["stop", "service", "station", "plane"]);
+
+export function writeView(state) {
+  const parts = [];
+  for (const [key, places] of Object.entries(VIEW_PLACES)) {
+    const v = state[key];
+    if (v == null || v === "" || !Number.isFinite(+v)) continue;
+    parts.push(`${key}=${(+v).toFixed(places)}`);
+  }
+  for (const key of ["on", "wx"]) {
+    const v = state[key];
+    if (!Array.isArray(v)) continue;
+    // An empty list is written, so a link can restore every layer turned off.
+    parts.push(`${key}=${v.filter((x) => x != null && x !== "").join(",")}`);
+  }
+  const sel = state.sel;
+  if (sel && VIEW_KINDS.has(sel.kind) && sel.id != null && sel.id !== "") parts.push(`sel=${sel.kind}:${sel.id}`);
+  return parts.join("&");
+}
+
+export function readView(hash) {
+  const out = {};
+  const raw = String(hash ?? "").replace(/^#/, "");
+  if (!raw) return out;
+  const params = new URLSearchParams(raw);
+  for (const key of Object.keys(VIEW_PLACES)) {
+    if (!params.has(key)) continue;
+    const text = params.get(key);
+    if (text == null || text.trim() === "") continue;
+    const n = +text;
+    if (Number.isFinite(n)) out[key] = n;
+  }
+  for (const key of ["on", "wx"]) {
+    if (!params.has(key)) continue;
+    const text = params.get(key) ?? "";
+    out[key] = text === "" ? [] : text.split(",").filter((x) => x !== "");
+  }
+  const sel = params.get("sel");
+  if (sel) {
+    const i = sel.indexOf(":");
+    const kind = i > 0 ? sel.slice(0, i) : "";
+    const id = i > 0 ? sel.slice(i + 1) : "";
+    if (VIEW_KINDS.has(kind) && id !== "") out.sel = { kind, id };
+  }
+  return out;
+}
+
 // LTA incidents. A row with no place, or with nothing to say, is left out.
 export function incidentPoints(rows) {
   if (!Array.isArray(rows)) return [];

@@ -513,5 +513,11 @@ export function initWeather(map, app) {
       for (const id of ["wx-temp", "wx-hum", "wx-wind", "air-label"]) map.moveLayer(id);
       for (const id of ["wx-wind", "wx-temp", "wx-hum"]) app.onClick(id, showStation);
     },
+    // The pills were set from a link. Read them, then run the same apply the clicks use.
+    applyPressed() {
+      for (const p of pills) on[p.dataset.wx] = p.getAttribute("aria-pressed") === "true";
+      applyPills();
+      syncAir();
+    },
   };
 }

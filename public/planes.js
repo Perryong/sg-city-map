@@ -51,7 +51,7 @@ export function initPlanes(map, app) {
       for (const [h, p] of planes) if (at - p.at > 60000) planes.delete(h);
     } catch (e) { console.warn("planes", e); }
   }
-  poll(); setInterval(poll, 5000);
+  const ready = poll(); setInterval(poll, 5000);
 
   const now = (p) => (p.a.gs && p.a.trk != null && p.a.alt > 0 ? deadReckon(p.a.lon, p.a.lat, p.a.gs, p.a.trk, Math.min(30, (Date.now() - p.at) / 1000)) : [p.a.lon, p.a.lat]);
   setInterval(() => {
@@ -85,7 +85,7 @@ export function initPlanes(map, app) {
       <tr><td>Heading</td><td>${a.trk != null ? Math.round(a.trk) + "°" : "–"}</td></tr>
       <tr><td>Aircraft</td><td>${esc(a.t || "?")} · ${esc(a.r || a.h)}</td></tr></table>`; };
     const head = `<h2>${esc(a.f || a.r || a.h)}</h2>${followButton("plane", String(h))}`;
-    const id = showCard(`${head}${facts()}<p class="sub">Looking up the flight…</p>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); });
+    const id = showCard(`${head}${facts()}<p class="sub">Looking up the flight…</p>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); }, { kind: "plane", id: String(h) });
     const get = (u) => fetch(u).then((r) => r.json()).then((j) => (typeof j.response === "object" ? j.response : null)).catch(() => null);
     const [fr, ac] = await Promise.all([a.f ? get(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(a.f)}`) : null, get(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(a.h)}`)]);
     if (selected !== h) return;
@@ -99,5 +99,5 @@ export function initPlanes(map, app) {
   }
   app.onClick("plane", (feat) => showPlane(feat.properties.h));
   const where = (id) => { const p = planes.get(String(id)); return p ? now(p) : null; };
-  return { count: () => planes.size, where };
+  return { count: () => planes.size, where, show: showPlane, ready };
 }

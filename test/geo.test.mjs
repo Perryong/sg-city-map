@@ -357,6 +357,28 @@ test("frequencyBand: Singapore bands, the start included and the end given to th
   assert.equal(frequencyBand(at("19:00")), "pmOff");
 });
 
+import { writeView, readView } from "../public/geo.js";
+
+test("writeView round-trips a full view and omits empty fields", () => {
+  const state = {
+    z: 13.2, lat: 1.3, lon: 103.85, b: -25, p: 55,
+    on: ["rail", "buses"], wx: ["wind", "rain"], sel: { kind: "stop", id: "08057" },
+  };
+  const hash = writeView(state);
+  assert.equal(hash, "z=13.20&lat=1.30000&lon=103.85000&b=-25.0&p=55.0&on=rail,buses&wx=wind,rain&sel=stop:08057");
+  assert.deepEqual(readView(hash), state);
+  assert.equal(writeView({ z: null, lat: "", lon: 103.85, on: [], wx: "", sel: null }), "lon=103.85000&on=");
+  assert.deepEqual(readView("on=&wx="), { on: [], wx: [] });
+});
+
+test("readView drops a bad zoom and keeps the latitude", () => {
+  assert.deepEqual(readView("z=nope&lat=1.30000"), { lat: 1.3 });
+});
+
+test("readView drops a selection whose kind is unknown", () => {
+  assert.deepEqual(readView("sel=taxi:SH1&lon=103.85000"), { lon: 103.85 });
+});
+
 test("taxiPositions: a Point geometry is ignored", () => {
   const got = taxiPositions({
     features: [{

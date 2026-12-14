@@ -11,7 +11,8 @@ import { initWeather } from "./weather.js";
 import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
 import { followStep, followEase } from "./follow.js";
-import { showCard, esc, onCardRender } from "./ui.js";
+import { writeView, readView } from "./geo.js";
+import { showCard, esc, onCardRender, onCardOpen, cardSel } from "./ui.js";
 
 const map = new maplibregl.Map({
   container: "map",
@@ -148,6 +149,7 @@ map.on("load", async () => {
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
   app.night = initNight(map, app);
+  restoreView(savedView);
 });
 
 // ---- layer switches ----
@@ -155,7 +157,77 @@ function applyToggles() {
   for (const box of document.querySelectorAll("[data-group]"))
     for (const id of app.groups[box.dataset.group] || []) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", box.checked ? "visible" : "none");
 }
-document.querySelector(".toggles").addEventListener("change", applyToggles);
+document.querySelector(".toggles").addEventListener("change", () => { applyToggles(); writeHash(); });
+
+// ---- the address: the camera, the layers that are on, and the open card ----
+// Read before the map can move, so a link is still here when the first moveend arrives.
+const savedView = readView(location.hash.replace(/^#/, ""));
+let shareReady = false, moveTimer = 0;
+
+function currentView() {
+  const c = map.getCenter();
+  return {
+    z: map.getZoom(), lat: c.lat, lon: c.lng, b: map.getBearing(), p: map.getPitch(),
+    on: [...document.querySelectorAll("[data-group]")].filter((box) => box.checked).map((box) => box.dataset.group),
+    wx: [...document.querySelectorAll("#wx [data-wx]")].filter((p) => p.getAttribute("aria-pressed") === "true").map((p) => p.dataset.wx),
+    sel: cardSel(),
+  };
+}
+function writeHash() {
+  if (!shareReady) return;
+  const hash = writeView(currentView());
+  let cur = location.hash.replace(/^#/, "");
+  try { cur = decodeURIComponent(cur); } catch { /* keep the raw hash */ }
+  if (cur === hash) return;
+  history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
+}
+function openSel(sel) {
+  if (!sel) return;
+  if (sel.kind === "stop") app.bus?.showStop(sel.id);
+  else if (sel.kind === "service") app.bus?.showService(sel.id);
+  else if (sel.kind === "station") app.rail?.showStation(sel.id);
+  else if (sel.kind === "plane") {
+    const id = sel.id;
+    app.planes?.ready?.then(() => {
+      if (!document.getElementById("card").hidden) return;
+      app.planes.show(id);
+    });
+  }
+}
+function restoreView(view) {
+  const usable = view && Object.keys(view).length > 0;
+  if (usable) {
+    if (view.on) {
+      for (const box of document.querySelectorAll("[data-group]")) box.checked = view.on.includes(box.dataset.group);
+      applyToggles();
+    }
+    if (view.wx) {
+      const want = new Set(view.wx);
+      for (const pill of document.querySelectorAll("#wx [data-wx]")) pill.setAttribute("aria-pressed", want.has(pill.dataset.wx) ? "true" : "false");
+      app.weather?.applyPressed();
+    }
+    const cam = {};
+    if (view.lon != null || view.lat != null) {
+      const c = map.getCenter();
+      cam.center = [view.lon ?? c.lng, view.lat ?? c.lat];
+    }
+    if (view.z != null) cam.zoom = view.z;
+    if (view.b != null) cam.bearing = view.b;
+    if (view.p != null) cam.pitch = view.p;
+    if (Object.keys(cam).length) map.jumpTo(cam);
+  }
+  shareReady = true;
+  if (usable) openSel(view.sel);
+  writeHash();
+}
+// Follow's jumpTo sets app.cameraFollow for the synchronous moveend. Skip those, or the hash rewrites every frame.
+map.on("moveend", () => {
+  if (!shareReady || app.cameraFollow) return;
+  clearTimeout(moveTimer);
+  moveTimer = setTimeout(writeHash, 400);
+});
+document.getElementById("wx").addEventListener("click", (e) => { if (e.target.closest("[data-wx]")) writeHash(); });
+onCardOpen(writeHash);
 
 // ---- search: a bus number, a 5-digit stop code, a station name or code, or a stop name ----
 document.getElementById("search").addEventListener("submit", (e) => {
