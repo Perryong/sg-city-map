@@ -2,7 +2,7 @@
 // ground speed between 5 s updates, with the path each has flown since the page opened. Click one for its flight:
 // airline, origin and destination from adsbdb, drawn as the great-circle route flown so far and still to fly.
 import { deadReckon, greatCircle } from "./geo.js";
-import { showCard, updateCard, esc } from "./ui.js";
+import { showCard, updateCard, esc, followButton } from "./ui.js";
 
 const fc = (features) => ({ type: "FeatureCollection", features });
 const TRAIL = 60;   // reports kept per plane (5 minutes at 5 s)
@@ -84,7 +84,7 @@ export function initPlanes(map, app) {
       <tr><td>Speed</td><td>${a.gs ? Math.round(a.gs) + " kt (" + Math.round(a.gs * 1.852) + " km/h)" : "–"}</td></tr>
       <tr><td>Heading</td><td>${a.trk != null ? Math.round(a.trk) + "°" : "–"}</td></tr>
       <tr><td>Aircraft</td><td>${esc(a.t || "?")} · ${esc(a.r || a.h)}</td></tr></table>`; };
-    const head = `<h2>${esc(a.f || a.r || a.h)}</h2>`;
+    const head = `<h2>${esc(a.f || a.r || a.h)}</h2>${followButton("plane", String(h))}`;
     const id = showCard(`${head}${facts()}<p class="sub">Looking up the flight…</p>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); });
     const get = (u) => fetch(u).then((r) => r.json()).then((j) => (typeof j.response === "object" ? j.response : null)).catch(() => null);
     const [fr, ac] = await Promise.all([a.f ? get(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(a.f)}`) : null, get(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(a.h)}`)]);
@@ -98,5 +98,6 @@ export function initPlanes(map, app) {
       <p class="note">Position: live ADS-B (adsb.lol / adsb.fi). Route: adsbdb, by callsign; the line is the great-circle path, not the filed flight plan.</p>`);
   }
   app.onClick("plane", (feat) => showPlane(feat.properties.h));
-  return { count: () => planes.size };
+  const where = (id) => { const p = planes.get(String(id)); return p ? now(p) : null; };
+  return { count: () => planes.size, where };
 }

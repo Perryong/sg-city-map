@@ -10,7 +10,8 @@ import { initCarparks } from "./carparks.js";
 import { initWeather } from "./weather.js";
 import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
-import { showCard, esc } from "./ui.js";
+import { followStep, followEase } from "./follow.js";
+import { showCard, esc, onCardRender } from "./ui.js";
 
 const map = new maplibregl.Map({
   container: "map",
@@ -40,6 +41,69 @@ const hit = (point) => {
 };
 map.on("click", (e) => { const r = hit(e.point); if (r) r.h.fn(r.f); });
 map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "pointer" : ""; });
+
+// One vehicle, or none. Each frame reads its [lon, lat] and blends the camera toward it.
+// Drag, Escape, and the button clear it. Pitch and zoom do not.
+const FOLLOW_KINDS = new Set(["train", "sim-bus", "live-bus", "plane"]);
+let followed = null, easedAt = 0, raf = 0, pitching = false;
+
+function vehicleAt(target) {
+  let p = null;
+  if (target.kind === "train") p = app.rail?.where?.(target.id);
+  else if (target.kind === "plane") p = app.planes?.where?.(target.id);
+  else if (target.kind === "sim-bus" || target.kind === "live-bus") p = app.bus?.where?.(target.kind, target.id);
+  if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+  return [p[0], p[1]];
+}
+function syncFollowButton() {
+  for (const btn of document.querySelectorAll("#card [data-follow-kind]")) {
+    const on = !!followed && btn.dataset.followKind === followed.kind && btn.dataset.followId === followed.id;
+    btn.textContent = on ? "Following" : "Follow";
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+function cameraBusy() { return pitching || map.isZooming() || map.isRotating(); }
+function setFollow(next) {
+  const prev = followed;
+  followed = next;
+  syncFollowButton();
+  if (!followed) {
+    easedAt = 0;
+    if (!cameraBusy()) map.stop();
+    return;
+  }
+  if (!prev || prev.kind !== followed.kind || prev.id !== followed.id) easedAt = performance.now();
+  if (!raf) raf = requestAnimationFrame(followFrame);
+}
+function followFrame(now) {
+  raf = 0;
+  if (!followed) return;
+  const pos = vehicleAt(followed);
+  if (!pos) { setFollow(followStep(followed, { type: "gone" })); return; }
+  const c = map.getCenter();
+  const cmd = followEase(now, easedAt, cameraBusy(), [c.lng, c.lat], pos);
+  easedAt = now;
+  // jumpTo applies this frame's blend. easeTo would restart its curve every call.
+  if (cmd) map.jumpTo({ center: cmd.center });
+  raf = requestAnimationFrame(followFrame);
+}
+onCardRender(syncFollowButton);
+// The drag already owns the camera, so this only clears the follow value.
+map.on("dragstart", () => {
+  if (!followed) return;
+  followed = followStep(followed, { type: "stop" });
+  easedAt = 0;
+  syncFollowButton();
+});
+map.on("pitchstart", () => { pitching = true; });
+map.on("pitchend", () => { pitching = false; });
+// Escape releases the camera and leaves the card open. The next Escape still closes the card.
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !followed) return;
+  setFollow(followStep(followed, { type: "stop" }));
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 map.on("load", async () => {
   // the Blender-rendered trains and buses; without them vehicles are drawn as dots
@@ -98,6 +162,15 @@ document.getElementById("search").addEventListener("submit", (e) => {
 
 // ---- links inside cards and the legend ----
 document.addEventListener("click", (e) => {
+  const followBtn = e.target.closest("[data-follow-kind]");
+  if (followBtn) {
+    const target = { kind: followBtn.dataset.followKind, id: followBtn.dataset.followId };
+    if (FOLLOW_KINDS.has(target.kind) && target.id) {
+      const same = followed && followed.kind === target.kind && followed.id === target.id;
+      setFollow(followStep(followed, same ? { type: "stop" } : { type: "start", target }));
+    }
+    return;
+  }
   const t = e.target.closest("[data-stop],[data-service],[data-station],[data-line]");
   if (!t) return;
   if (t.dataset.stop) app.bus?.showStop(t.dataset.stop);

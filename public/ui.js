@@ -5,14 +5,23 @@ let onClose = null, current = 0;
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+let rendered = null;
+// showCard and updateCard call this after the card HTML is in the document
+export function onCardRender(fn) { rendered = fn; }
+
+export function followButton(kind, id) {
+  return `<button type="button" class="follow" data-follow-kind="${esc(kind)}" data-follow-id="${esc(id)}" aria-pressed="false">Follow</button>`;
+}
+
 export function showCard(html, closeFn) {
   const prev = onClose; onClose = null; prev?.();
   body.innerHTML = html; card.hidden = false; card.scrollTop = 0; onClose = closeFn || null;
+  rendered?.();
   return ++current;
 }
 export const isOpen = (id) => id === current && !card.hidden;
 // refresh an open card in place; ignored when that card is no longer the one showing
-export const updateCard = (id, html) => { if (isOpen(id)) body.innerHTML = html; };
+export const updateCard = (id, html) => { if (isOpen(id)) { body.innerHTML = html; rendered?.(); } };
 export function hideCard() { card.hidden = true; current++; const f = onClose; onClose = null; f?.(); }
 card.querySelector(".x").addEventListener("click", hideCard);
 addEventListener("keydown", (e) => { if (e.key === "Escape") hideCard(); });

@@ -2,7 +2,7 @@
 // simulated trains running them. There is no public live feed of train positions in Singapore, so the trains are
 // evenly spaced at a typical headway and speed, on the same clock for every viewer, during operating hours.
 import { measure, along, project, trainDistances, metres, screenSprite } from "./geo.js";
-import { showCard, esc, fitPadding } from "./ui.js";
+import { showCard, esc, fitPadding, followButton } from "./ui.js";
 
 // average speed including station stops (m/s) and headway (s)
 const RUN = { MRT: { speed: 11, headway: 300 }, LRT: { speed: 7, headway: 420 } };
@@ -53,7 +53,7 @@ export async function initRail(map, app, sprites) {
     trainList = running(now) ? paths.flatMap((p) => trainDistances(p.m.length, p.loop, p.run.speed, p.run.headway, t + p.i * 97).map((tr) => ({ p, ...tr }))) : [];
     trainCount = trainList.length;
     map.getSource("trains").setData(fc(trainList.map(({ p, d, dir }, k) => {
-      const here = along(p.m, d), properties = { k, colour: p.colour };
+      const here = along(p.m, d), properties = { k: String(k), colour: p.colour };
       if (p.sprite) {   // face the train along its track as the track runs on screen
         const a = map.project(along(p.m, d - 10 * dir)), b = map.project(along(p.m, d + 10 * dir));
         const { frame, rot } = screenSprite(b.x - a.x, b.y - a.y);
@@ -92,6 +92,7 @@ export async function initRail(map, app, sprites) {
     const { p, dir } = tr, to = p.loop ? (p.name.includes("↺") ? "anticlockwise loop" : "loop") : dir > 0 ? p.ends[1] : p.ends[0];
     showCard(`<h2><span class="chip" style="background:${p.colour}">${esc(p.line)}</span> ${esc(LINE[p.line].name)} train</h2>
       <p class="sub">Towards ${esc(to || "the end of the line")}</p>
+      ${followButton("train", String(k))}
       <p class="note">Simulated: Singapore publishes no live train positions, so trains run evenly spaced at a typical headway (${Math.round(RUN[p.kind].headway / 60)} min) and speed. For live service status see the operator's alerts.</p>`);
   }
 
@@ -107,5 +108,6 @@ export async function initRail(map, app, sprites) {
     if (st) showStation(st);
     return !!st;
   }
-  return { showStation: (i) => showStation(stations[i]), showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name) };
+  const where = (id) => { const tr = trainList[id]; return tr ? along(tr.p.m, tr.d) : null; };
+  return { showStation: (i) => showStation(stations[i]), showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where };
 }

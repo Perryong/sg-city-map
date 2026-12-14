@@ -66,6 +66,14 @@ button.chip:hover { filter: brightness(1.15); }
 .load { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; }
 .SEA { background: #1a9b4b; } .SDA { background: #e8a317; } .LSD { background: #d42e12; }
 .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+button.follow {
+  display: inline-flex; align-items: center; min-height: 32px; margin: 4px 0 8px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+button.follow:hover { background: #efe8da; }
+button.follow[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+button.follow[aria-pressed="true"]:hover { background: #3a3631; }
 
 .status {
   position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 7px 12px;
