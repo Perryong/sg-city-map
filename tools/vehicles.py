@@ -1,5 +1,6 @@
 # Builds the map's vehicles in Blender and renders them as sprite sheets for public/sprites/:
 #   bus.png    a lush-green double-decker (Singapore's LTA livery), 16 headings
+#   taxi.png   a gold saloon with a roof sign, 16 headings
 #   train.png  a 3-car MRT train in silver with its line's stripe, 16 headings x 8 lines
 # Each sprite is seen the way the map shows the city: an orthographic camera looking down 35 degrees (the map's
 # default 55 degree pitch). Frame f is the vehicle turned f x 22.5 degrees clockwise from "away from the camera"
@@ -90,6 +91,23 @@ def build_train():
         box(root, "cab-stripe", (W - 0.2, 0.08, 0.7), (0, s * (1.5 * CAR + GAP + 0.03), 1.7), stripe)
     return root, 74.0, 3.0
 
+def build_taxi():
+    root = empty("Taxi")
+    L, W = 4.6, 1.8
+    gold, glass, tyre = mat("TaxiGold", "#c4a035", 0.35, 0.1), mat("Glass", "#0b1117", 0.25), mat("Tyre", "#111111", 0.8)
+    sign, light, trim = mat("TaxiSign", "#1d1b18", 0.5), mat("Lamp", "#fffbe8", 0.2, emit=1.5), mat("TaxiTrim", "#2b2a27", 0.6)
+    box(root, "body", (W, L, 0.75), (0, 0, 0.25 + 0.375), gold, 0.18)
+    box(root, "cabin", (W - 0.2, 2.1, 0.55), (0, -0.25, 1.0 + 0.275), gold, 0.15)
+    box(root, "side-glass", (W - 0.17, 1.8, 0.38), (0, -0.25, 1.28), glass, 0.06)
+    box(root, "windscreen", (W - 0.35, 0.5, 0.45), (0, 1.0, 1.2), glass, 0.05)
+    box(root, "rear-glass", (W - 0.4, 0.35, 0.4), (0, -1.45, 1.2), glass, 0.05)
+    box(root, "sign", (0.7, 0.28, 0.2), (0, -0.25, 1.65), sign, 0.04)
+    box(root, "bumper", (W + 0.02, 0.2, 0.25), (0, L / 2 - 0.05, 0.4), trim, 0.05)
+    for x in (-0.6, 0.6): box(root, "lamp", (0.35, 0.05, 0.12), (x, L / 2 + 0.01, 0.72), light)
+    for y in (1.45, -1.4):
+        for x in (-W / 2 + 0.1, W / 2 - 0.1): wheel(root, x, y, 0.32, tyre)
+    return root, 7.0, 16
+
 # ---- stage: transparent film, a shadow catcher, a soft sun, an orthographic camera ----
 def stage(scale, ppm):
     sc = bpy.context.scene
@@ -135,8 +153,13 @@ def render_sheet(build, name, variants=None):
 
 os.makedirs(OUT, exist_ok=True)
 if PREVIEW:
-    render_sheet(build_bus if "bus" in PREVIEW else build_train, "preview")
+    render_sheet(build_taxi if "taxi" in PREVIEW else build_bus if "bus" in PREVIEW else build_train, "preview")
+elif os.environ.get("ONLY") == "taxi":   # add the taxi sheet without re-rendering the bus and train
+    path = os.path.join(OUT, "sprites.json"); meta = json.load(open(path))
+    meta["taxi"] = render_sheet(build_taxi, "taxi")
+    json.dump(meta, open(path, "w"), indent=1)
+    print(json.dumps(meta["taxi"]))
 else:
-    meta = {"elevation": ELEV, "bus": render_sheet(build_bus, "bus"), "train": render_sheet(build_train, "train", LINES)}
+    meta = {"elevation": ELEV, "bus": render_sheet(build_bus, "bus"), "train": render_sheet(build_train, "train", LINES), "taxi": render_sheet(build_taxi, "taxi")}
     json.dump(meta, open(os.path.join(OUT, "sprites.json"), "w"), indent=1)
     print(json.dumps(meta))

@@ -125,7 +125,7 @@ map.on("load", async () => {
   const results = await Promise.allSettled([
     Promise.resolve().then(() => (app.planes = initPlanes(map, app))),
     Promise.resolve().then(() => (app.cameras = initCameras(map, app))),
-    Promise.resolve().then(() => (app.taxis = initTaxis(map, app))),
+    Promise.resolve().then(() => (app.taxis = initTaxis(map, app, sprites))),
     Promise.resolve().then(() => (app.traffic = initTraffic(map, app))),
     Promise.resolve().then(() => (app.carparks = initCarparks(map, app))),
     // bus after rail: its layers slot in between the rail lines and the stations
@@ -134,8 +134,8 @@ map.on("load", async () => {
   results.filter((r) => r.status === "rejected").forEach((r) => console.error(r.reason));
   // taxis above the buses so a taxi at the same spot is still visible; clicks are not handled, so they fall through.
   // speed lines sit under the vehicles. incident dots sit on top, and carpark pins sit just under those dots.
-  if (map.getLayer("taxi-dot")) map.moveLayer("taxi-dot");
-  const vehicles = ["rail-train", "rail-train-3d", "bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d", "taxi-dot"];
+  for (const id of ["taxi-dot", "taxi-dot-still", "taxi-car"]) if (map.getLayer(id)) map.moveLayer(id);
+  const vehicles = ["rail-train", "rail-train-3d", "bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d", "taxi-dot", "taxi-dot-still", "taxi-car"];
   const stack = map.getStyle().layers;
   let under = null, underAt = Infinity;
   for (const id of vehicles) {
