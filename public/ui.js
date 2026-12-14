@@ -1,7 +1,7 @@
 // The info card: one at a time; whoever opened it gets told when it closes. showCard returns the card's id, and
 // updateCard/isOpen take it, so a slow request for a card that has since been replaced changes nothing.
 const card = document.getElementById("card"), body = card.querySelector(".body");
-let onClose = null, current = 0;
+let onClose = null, current = 0, currentSel = null;
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -9,20 +9,46 @@ let rendered = null;
 // showCard and updateCard call this after the card HTML is in the document
 export function onCardRender(fn) { rendered = fn; }
 
+let opened = null;
+// showCard and hideCard call this once the card is shown or closed, so the address can record what is open
+export function onCardOpen(fn) { opened = fn; }
+export function cardSel() { return currentSel; }
+
+const copyBtn = document.createElement("button");
+copyBtn.type = "button";
+copyBtn.className = "copy-link";
+copyBtn.textContent = "Copy link";
+card.insertBefore(copyBtn, card.querySelector(".x"));
+let copyTimer = 0;
+copyBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    copyBtn.textContent = "Copied";
+  } catch {
+    copyBtn.textContent = "Couldn't copy";
+  }
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1000);
+});
+
 export function followButton(kind, id) {
   return `<button type="button" class="follow" data-follow-kind="${esc(kind)}" data-follow-id="${esc(id)}" aria-pressed="false">Follow</button>`;
 }
 
-export function showCard(html, closeFn) {
+export function showCard(html, closeFn, sel) {
   const prev = onClose; onClose = null; prev?.();
   body.innerHTML = html; card.hidden = false; card.scrollTop = 0; onClose = closeFn || null;
+  currentSel = sel?.kind && sel.id != null && String(sel.id) !== "" ? { kind: sel.kind, id: String(sel.id) } : null;
   rendered?.();
+  opened?.();
   return ++current;
 }
 export const isOpen = (id) => id === current && !card.hidden;
 // refresh an open card in place; ignored when that card is no longer the one showing
 export const updateCard = (id, html) => { if (isOpen(id)) { body.innerHTML = html; rendered?.(); } };
-export function hideCard() { card.hidden = true; current++; const f = onClose; onClose = null; f?.(); }
+export function hideCard() {
+  card.hidden = true; current++; const f = onClose; onClose = null; currentSel = null; f?.(); opened?.();
+}
 card.querySelector(".x").addEventListener("click", hideCard);
 addEventListener("keydown", (e) => { if (e.key === "Escape") hideCard(); });
 

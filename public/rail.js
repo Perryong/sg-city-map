@@ -70,7 +70,7 @@ export async function initRail(map, app, sprites) {
   function showStation(s) {
     const near = app.bus?.nearby([s.lon, s.lat], 300) || [];
     showCard(`<h2>${esc(s.name)}</h2><p class="sub">${esc(s.codes.join(" · ") || "Station")}</p>${chips(s.lines)}
-      <h3>Bus stops within 300 m</h3>${near.length ? `<ul>${near.slice(0, 8).map((b) => `<li><button class="link" data-stop="${esc(b.code)}">${esc(b.name)}</button> <span class="sub">${esc(b.code)} · ${Math.round(b.dist)} m</span></li>`).join("")}</ul>` : `<p class="sub">None</p>`}`);
+      <h3>Bus stops within 300 m</h3>${near.length ? `<ul>${near.slice(0, 8).map((b) => `<li><button class="link" data-stop="${esc(b.code)}">${esc(b.name)}</button> <span class="sub">${esc(b.code)} · ${Math.round(b.dist)} m</span></li>`).join("")}</ul>` : `<p class="sub">None</p>`}`, undefined, { kind: "station", id: String(s.i) });
     map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 15) });
   }
   function showLine(id) {
@@ -109,5 +109,5 @@ export async function initRail(map, app, sprites) {
     return !!st;
   }
   const where = (id) => { const tr = trainList[id]; return tr ? along(tr.p.m, tr.d) : null; };
-  return { showStation: (i) => showStation(stations[i]), showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where };
+  return { showStation: (i) => { const s = stations[i]; if (s) showStation(s); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where };
 }

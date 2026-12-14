@@ -44,12 +44,17 @@ html, body { margin: 0; height: 100%; background: var(--paper); }
 
 #card {
   position: fixed; top: 76px; right: 10px; width: min(360px, calc(100vw - 20px)); max-height: calc(100vh - 130px); overflow: auto;
-  padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+  padding: 44px 16px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
 }
+#card .copy-link {
+  position: absolute; top: 8px; right: 42px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+#card .copy-link:hover { background: #efe8da; color: var(--ink); }
 #card .x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; color: var(--muted); }
 #card .x:hover { background: #efe8da; color: var(--ink); }
 #card .x svg, #wx-play svg { width: 16px; height: 16px; }
-#card h2 { margin: 0 28px 4px 0; font-size: 17px; }
+#card h2 { margin: 0 0 4px; font-size: 17px; }
 #card h3 { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 #card .sub { color: var(--muted); margin: 0 0 6px; }
 #card table { width: 100%; border-collapse: collapse; }
