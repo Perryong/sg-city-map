@@ -1,4 +1,5 @@
-// Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute. Zoomed out, one gold dot per taxi.
+// Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute. Zoomed out, one gold dot per taxi,
+// and a soft gold glow where they bunch up.
 // From zoom CAR_ZOOM, a taxi that has moved since the last update is a gold car pointing the way it went (taxiHeadings);
 // one that hasn't yet stays a dot. Not clickable, so a click lands on the bus, stop or camera underneath. A failed
 // refresh keeps the last positions.
@@ -14,12 +15,23 @@ export function initTaxis(map, app, sprites) {
   const cars = !!sprites?.taxiSize;
   map.addSource("taxis", { type: "geojson", data: fc([]) });
   const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 10, a, 16, b];
+  // One taxi stays faint. Overlap turns the same gold up. The glow is gone at CAR_ZOOM, where the cars take over.
+  const gold = (a) => `rgba(196, 160, 53, ${a})`;
+  map.addLayer({
+    id: "taxi-heat", type: "heatmap", source: "taxis",
+    paint: {
+      "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.35, 13, 0.7],
+      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, gold(0), 0.25, gold(0.3), 0.6, gold(0.6), 1, gold(0.85)],
+      "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 10, 14, 26],
+      "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0.85, 14, 0],
+    },
+  });
   const dot = (id, extra) => map.addLayer({
     id, type: "circle", source: "taxis", ...extra,
     paint: { "circle-color": "#c4a035", "circle-radius": z(1.2, 2.5), "circle-stroke-color": "#fff", "circle-stroke-width": z(0.6, 1) },
   });
   dot("taxi-dot", cars ? { maxzoom: CAR_ZOOM } : {});
-  app.groups.taxis = ["taxi-dot"];
+  app.groups.taxis = ["taxi-heat", "taxi-dot"];
   if (cars) {
     dot("taxi-dot-still", { minzoom: CAR_ZOOM, filter: ["!", ["has", "img"]] });
     map.addLayer({ id: "taxi-car", type: "symbol", source: "taxis", minzoom: CAR_ZOOM, filter: ["has", "img"],

@@ -251,6 +251,8 @@ map.on("load", async () => {
     if (map.getLayer("traffic-incident")) map.moveLayer("carpark-pin", "traffic-incident");
     else if (map.getLayer("traffic-speed")) map.moveLayer("carpark-pin");
   }
+  // after the speed lines move under the vehicles, so the glow stays under the dots and above those lines
+  if (map.getLayer("taxi-heat") && map.getLayer("taxi-dot")) map.moveLayer("taxi-heat", "taxi-dot");
   app.weather?.raise();
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
