@@ -1,7 +1,7 @@
 // Buses: every stop and service route from cheeaun/sgbusdata (data.busrouter.sg, MIT, built from LTA DataMall),
 // and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
-import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances } from "./geo.js";
+import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances, frequencyBand } from "./geo.js";
 import { showCard, updateCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
@@ -24,6 +24,11 @@ function pinIcon() {
 
 // sprites: from loadSprites (sprites.js), or null to draw buses as numbered dots
 export async function initBus(map, app, sprites) {
+  // one fetch for the whole fleet. A miss leaves every service on the 10 min fallback.
+  let frequencies = null;
+  fetch("/api/frequencies").then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (j?.services && typeof j.services === "object" && !Array.isArray(j.services)) frequencies = j.services;
+  }).catch(() => {});
   const [services, raw] = await Promise.all(["services.min.json", "stops.min.json"].map((f) => fetch(DATA + f).then((r) => r.json())));
   const stops = Object.fromEntries(Object.entries(raw).map(([code, [lon, lat, name, road]]) => [code, { code, lon, lat, name, road }]));
   let routesP = null;   // 7 MB of route shapes, fetched the first time a route is asked for
@@ -162,9 +167,14 @@ export async function initBus(map, app, sprites) {
 
   // ---- the whole city's buses, simulated ----
   // LTA publishes no feed of every bus's position (only the next few buses per stop), so, like the trains, every
-  // service direction gets buses evenly spaced at a typical headway and speed, on the same clock for every viewer.
-  // ponytail: one speed and headway for all 802 directions; per-service frequencies (LTA BusServices) if it matters
-  const SIM = { speed: 5, headway: 600 };   // 18 km/h including stops and lights; a bus every 10 min
+  // service direction is spaced on the same clock, at 18 km/h, using that service's frequency for the time of day.
+  const SIM = { speed: 5 };   // 18 km/h including stops and lights
+  const FALLBACK_HEADWAY = 600;   // 10 min when this band is unpublished, or the list never arrived
+  // seconds between buses on this service right now. The page reads this same lookup.
+  function headwaySeconds(no, now) {
+    const sec = frequencies?.[String(no)]?.[frequencyBand(now)];
+    return typeof sec === "number" && sec > 0 ? sec : FALLBACK_HEADWAY;
+  }
   let fleet = [], simCount = 0, simAt = new Map();
   routes().then((all) => {
     fleet = all.features.map((f, i) => ({ no: f.properties.number, m: measure(f.geometry.coordinates), seed: i * 137 })).filter((r) => r.m.length > 500);
@@ -180,7 +190,7 @@ export async function initBus(map, app, sprites) {
       const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY, near = map.getZoom() >= 13;
       if (draw) simCount = 0;
       let i = 0;
-      for (const r of fleet) for (const { d } of trainDistances(r.m.length, true, SIM.speed, SIM.headway, t + r.seed)) {
+      for (const r of fleet) for (const { d } of trainDistances(r.m.length, true, SIM.speed, headwaySeconds(r.no, now), t + r.seed)) {
         const id = String(i++), c = along(r.m, d);
         at.set(id, c);
         if (!draw) continue;
@@ -302,7 +312,7 @@ export async function initBus(map, app, sprites) {
     return null;
   };
   const release = (id) => { if (live.delete(String(id))) drawLive(); };
-  return { showStop, showService, nearby, search, where, release, count: () => live.size,
+  return { showStop, showService, nearby, search, where, release, count: () => live.size, headway: (no) => headwaySeconds(no, Date.now()),
     // the status line: real buses around the view zoomed in, the simulated fleet zoomed out
     status: () => (cityState === "on" ? `${cityCount()} live buses in view` : cityState === "down" ? "live buses unavailable" : cityOn() ? "finding live buses…" : `${simCount} buses (simulated)`), suggestions: Object.keys(services).map((n) => "Bus " + n) };
 }

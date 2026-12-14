@@ -238,4 +238,5 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
     <li><b>Basemap and 3D buildings</b>: OpenFreeMap, OpenMapTiles, © OpenStreetMap contributors.</li></ul>
-  <h3>Simulated</h3><p>The <b>trains</b> are simulated. Singapore publishes no live train positions, so trains run evenly spaced at a typical speed and headway from 5:30 am to 12:30 am.</p>`));
+  <h3>Simulated</h3><p>The <b>trains</b> are simulated. Singapore publishes no live train positions, so trains run evenly spaced at a typical speed and headway from 5:30 am to 12:30 am.</p>
+  <p>Simulated buses use each service's LTA frequency for the time of day. The key stays on the server.</p>`));
