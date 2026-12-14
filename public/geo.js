@@ -463,3 +463,22 @@ export function incidentPoints(rows) {
   }
   return out;
 }
+
+// A signed distance field for an SDF icon, from a w×h inside/outside mask, in MapLibre's encoding (TinySDF: radius 8,
+// cutoff 0.25): the shape's edge is 191, each pixel outward is 32 less, so a halo of up to ~6 px has room to draw.
+// Brute force over the edge pixels; fine for a small icon made once.
+export function sdfAlpha(mask, w, h) {
+  const edge = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, m = mask[i];
+    if ((x > 0 && mask[i - 1] !== m) || (x < w - 1 && mask[i + 1] !== m) || (y > 0 && mask[i - w] !== m) || (y < h - 1 && mask[i + w] !== m)) edge.push(x, y);
+  }
+  const out = new Uint8ClampedArray(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let d = Infinity;
+    for (let k = 0; k < edge.length; k += 2) d = Math.min(d, (edge[k] - x) ** 2 + (edge[k + 1] - y) ** 2);
+    d = Math.sqrt(d) + 0.5;   // distance to the boundary between the two pixel classes
+    out[y * w + x] = 255 - 255 * ((mask[y * w + x] ? -d : d) / 8 + 0.25);
+  }
+  return out;
+}

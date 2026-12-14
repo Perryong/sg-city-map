@@ -1,22 +1,27 @@
 // Live aircraft from ADS-B (api/planes, relayed by server.mjs from adsb.lol / adsb.fi), carried along their track at
 // ground speed between 5 s updates, with the path each has flown since the page opened. Click one for its flight:
 // airline, origin and destination from adsbdb, drawn as the great-circle route flown so far and still to fly.
-import { deadReckon, greatCircle } from "./geo.js";
+import { deadReckon, greatCircle, sdfAlpha } from "./geo.js";
 import { showCard, updateCard, esc, followButton } from "./ui.js";
 
 const fc = (features) => ({ type: "FeatureCollection", features });
 const TRAIL = 60;   // reports kept per plane (5 minutes at 5 s)
 
-// a plane silhouette pointing north, drawn once (an SDF, so it can be tinted by altitude)
+// a plane silhouette pointing north, drawn once as a real distance field (sdfAlpha), so it can be tinted by altitude
+// and take a halo. 64 px leaves ~10 px round the 43 px plane for that halo; a hard-edged mask there filled the whole
+// square instead.
 function planeIcon() {
-  const c = document.createElement("canvas"); c.width = c.height = 48;
-  const g = c.getContext("2d"); g.translate(24, 24); g.fillStyle = "#000";
+  const S = 64, c = document.createElement("canvas"); c.width = c.height = S;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.translate(S / 2, S / 2); g.fillStyle = "#000";
   g.beginPath();
   g.moveTo(0, -21); g.quadraticCurveTo(3.2, -18, 3.2, -10); g.lineTo(3.2, -4); g.lineTo(21, 6); g.lineTo(21, 10); g.lineTo(3.2, 5);
   g.lineTo(2.6, 14); g.lineTo(8.5, 19); g.lineTo(8.5, 21.5); g.lineTo(0, 19.5); g.lineTo(-8.5, 21.5); g.lineTo(-8.5, 19); g.lineTo(-2.6, 14);
   g.lineTo(-3.2, 5); g.lineTo(-21, 10); g.lineTo(-21, 6); g.lineTo(-3.2, -4); g.lineTo(-3.2, -10); g.quadraticCurveTo(-3.2, -18, 0, -21);
   g.fill();
-  return g.getImageData(0, 0, 48, 48);
+  const img = g.getImageData(0, 0, S, S), mask = [];
+  for (let i = 3; i < img.data.length; i += 4) mask.push(img.data[i] > 127);
+  sdfAlpha(mask, S, S).forEach((a, i) => { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 0; img.data[i * 4 + 3] = a; });
+  return img;
 }
 
 export function initPlanes(map, app) {
