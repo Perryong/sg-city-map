@@ -470,3 +470,15 @@ test("sdfAlpha: a disc's edge is 191, its middle is solid and it fades to 0 abou
   assert.ok(at(20 + r + 3, 20) > 60 && at(20 + r + 3, 20) < 140, `3 px out ${at(20 + r + 3, 20)}`);
   assert.equal(at(0, 0), 0);
 });
+
+import { placeResults } from "../public/geo.js";
+
+test("placeResults keeps a finite point and the first three parts of the name", () => {
+  const rows = [
+    { display_name: "Jewel, Wallich Street, Tanjong Pagar, Downtown Core, Singapore", lat: "1.360", lon: "103.989" },
+    { display_name: "Bad", lat: "nope", lon: "103" },
+    { display_name: "", lat: "1", lon: "103" },
+  ];
+  assert.deepEqual(placeResults(rows), [{ name: "Jewel, Wallich Street, Tanjong Pagar", lon: 103.989, lat: 1.36 }]);
+  assert.deepEqual(placeResults(null), []);
+});
