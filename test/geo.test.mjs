@@ -408,3 +408,13 @@ test("taxiHeadings: the nearer of two previous taxis is the match", () => {
   const a = [103.85, 1.3], far = east(a, 250), [b] = taxiHeadings({ points: [far, a], bearings: [10, 200] }, [east(a, 3)]);
   assert.equal(b, 200);
 });
+
+import { sdfAlpha } from "../public/geo.js";
+test("sdfAlpha: a disc's edge is 191, its middle is solid and it fades to 0 about 6 px outside", () => {
+  const S = 40, r = 8, mask = Array.from({ length: S * S }, (_, i) => Math.hypot((i % S) + 0.5 - 20, Math.floor(i / S) + 0.5 - 20) <= r);
+  const a = sdfAlpha(mask, S, S), at = (x, y) => a[y * S + x];
+  assert.equal(at(20, 20), 255);
+  assert.ok(Math.abs(at(20 + r, 20) - 191) <= 20, `edge ${at(20 + r, 20)}`);
+  assert.ok(at(20 + r + 3, 20) > 60 && at(20 + r + 3, 20) < 140, `3 px out ${at(20 + r + 3, 20)}`);
+  assert.equal(at(0, 0), 0);
+});
