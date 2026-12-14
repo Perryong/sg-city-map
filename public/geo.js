@@ -173,3 +173,13 @@ export function ramp(stops, v) {
   }
   return rgb(stops.at(-1)[1]);
 }
+
+// data.gov.sg's traffic camera feed -> [{ id, lon, lat, image, t }], one per camera that has a place, a photo and a
+// readable time (a photo of unknown age isn't shown as current)
+export function cameraPoints(json) {
+  return (json?.items?.[0]?.cameras || [])
+    .filter((c) => c.image && c.location?.latitude != null && c.location?.longitude != null)
+    .map((c) => ({ id: String(c.camera_id), lon: c.location.longitude, lat: c.location.latitude, image: c.image, t: Date.parse(c.timestamp) }))
+    .filter((c) => Number.isFinite(c.t))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}

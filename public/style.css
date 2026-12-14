@@ -56,7 +56,7 @@ html, body { margin: 0; height: 100%; background: var(--paper); }
 #card td { padding: 4px 2px; border-top: 1px solid var(--line); vertical-align: middle; }
 #card ol, #card ul { margin: 0; padding-left: 20px; }
 #card li { padding: 1px 0; }
-#card img.photo { width: 100%; border-radius: 6px; margin: 6px 0; }
+#card img.photo { width: 100%; height: auto; border-radius: 6px; margin: 6px 0; background: var(--line); }
 .chip { display: inline-block; padding: 1px 7px; margin: 1px 2px 1px 0; border-radius: 10px; color: #fff; font-size: 12px; font-weight: 600; }
 button.chip { border: 0; cursor: pointer; font-family: inherit; line-height: inherit; }
 button.chip:hover { filter: brightness(1.15); }

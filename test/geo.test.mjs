@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { metres, measure, along, project, trainDistances, deadReckon, greatCircle } from "../public/geo.js";
+import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints } from "../public/geo.js";
 
 test("metres: one degree of latitude is ~111 km", () => assert.ok(Math.abs(metres([103.8, 1], [103.8, 2]) - 111195) < 50));
 
@@ -133,4 +133,21 @@ test("ramp: colour between stops, clamped at the ends", () => {
   assert.deepEqual(ramp(stops, 5), [128, 68, 0]);
   assert.deepEqual(ramp(stops, -3), [0, 0, 0]);
   assert.deepEqual(ramp(stops, 99), [255, 136, 0]);
+});
+
+test("cameraPoints: reads each camera, skips ones without a place or photo", () => {
+  const json = { items: [{ cameras: [
+    { camera_id: "2701", image: "https://x/a.jpg", timestamp: "2026-12-14T01:16:02+08:00", location: { latitude: 1.447, longitude: 103.77 } },
+    { camera_id: "1001", image: "", timestamp: "2026-12-14T01:16:02+08:00", location: { latitude: 1.3, longitude: 103.8 } },
+    { camera_id: "1002", image: "https://x/b.jpg", timestamp: "2026-12-14T01:16:02+08:00" },
+  ] }] };
+  assert.deepEqual(cameraPoints(json), [{ id: "2701", lon: 103.77, lat: 1.447, image: "https://x/a.jpg", t: Date.parse("2026-12-14T01:16:02+08:00") }]);
+});
+test("cameraPoints: an empty or odd feed is no cameras", () => {
+  assert.deepEqual(cameraPoints({}), []);
+  assert.deepEqual(cameraPoints({ items: [] }), []);
+});
+test("cameraPoints: a camera with no readable time is skipped (its photo's age is unknown)", () => {
+  const cam = (id, timestamp) => ({ camera_id: id, image: "https://x/" + id + ".jpg", timestamp, location: { latitude: 1.3, longitude: 103.8 } });
+  assert.deepEqual(cameraPoints({ items: [{ cameras: [cam("1", "not a time"), cam("2", "2026-12-14T01:16:02+08:00")] }] }).map((c) => c.id), ["2"]);
 });

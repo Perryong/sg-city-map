@@ -24,6 +24,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | Real buses around the view, zoomed in (zoom 14+), moving along their roads | LTA DataMall BusArrival for the 150 stops nearest the middle of the view, through `api/arrivals.js` (needs `LTA_KEY`), every 20 s | live |
 | Every bus in the city, zoomed out, moving along its route (about 4,200 at once) | simulated: each of the 802 route directions gets a bus every ~10 min at ~18 km/h, 5:30 am to 12:30 am, as LTA publishes no feed of all bus positions | simulated |
 | Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
+| Traffic camera photos, every minute | LTA via data.gov.sg (Open Data Licence) | live |
 | Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
 | Weather in the status line, and Singapore time | Open-Meteo | live |
 | Basemap and 3D buildings | OpenFreeMap (OpenMapTiles, © OpenStreetMap) | static |
