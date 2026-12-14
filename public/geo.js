@@ -214,27 +214,55 @@ export function taxiPositions(json) {
   return out;
 }
 
-// The taxi feed has no IDs or headings. Match each new position to the nearest one in the previous snapshot (within
-// 300 m) and point it along that move, degrees clockwise from north. A move under 15 m (parked, GPS jitter) keeps the
-// last bearing; no match gives null. ponytail: nearest-neighbour matching, so two taxis passing can swap.
-export function taxiHeadings(prev, next) {
-  if (!prev?.points?.length) return next.map(() => null);
-  const CELL = 0.003, key = (x, y) => `${x},${y}`, grid = new Map();
-  prev.points.forEach((p, i) => {
-    const k = key(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL));
+// The taxi feed has no IDs. Match each new position to the nearest previous one within 300 m.
+// ponytail: nearest-neighbour matching, so two taxis passing can swap. A move under 15 m is GPS jitter.
+const TAXI_CELL = 0.003, TAXI_MATCH_M = 300, TAXI_STILL_M = 15;
+
+function taxiMatches(prevPoints, nextPoints) {
+  if (!prevPoints?.length || !nextPoints?.length) return (nextPoints || []).map(() => null);
+  const key = (x, y) => `${x},${y}`, grid = new Map();
+  prevPoints.forEach((p, i) => {
+    const k = key(Math.floor(p[0] / TAXI_CELL), Math.floor(p[1] / TAXI_CELL));
     (grid.get(k) || grid.set(k, []).get(k)).push(i);
   });
-  return next.map((q) => {
-    const cx = Math.floor(q[0] / CELL), cy = Math.floor(q[1] / CELL);
-    let best = -1, bd = 300;
+  return nextPoints.map((q) => {
+    const cx = Math.floor(q[0] / TAXI_CELL), cy = Math.floor(q[1] / TAXI_CELL);
+    let best = -1, bd = TAXI_MATCH_M;
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
-      for (const i of grid.get(key(cx + dx, cy + dy)) || []) { const d = metres(prev.points[i], q); if (d <= bd) { bd = d; best = i; } }
-    if (best < 0) return null;
-    if (bd < 15) return prev.bearings[best] ?? null;
-    const p = prev.points[best];
+      for (const i of grid.get(key(cx + dx, cy + dy)) || []) { const d = metres(prevPoints[i], q); if (d <= bd) { bd = d; best = i; } }
+    return best < 0 ? null : { index: best, dist: bd };
+  });
+}
+
+// Point each taxi along its matched move, degrees clockwise from north. A still taxi keeps its last bearing.
+// No match gives null.
+export function taxiHeadings(prev, next) {
+  if (!prev?.points?.length) return next.map(() => null);
+  return taxiMatches(prev.points, next).map((m, n) => {
+    if (!m) return null;
+    if (m.dist < TAXI_STILL_M) return prev.bearings[m.index] ?? null;
+    const p = prev.points[m.index], q = next[n];
     const b = Math.atan2((q[0] - p[0]) * Math.cos(((p[1] + q[1]) / 2) * RAD), q[1] - p[1]) / RAD;
     return (b + 360) % 360;
   });
+}
+
+// Where each taxi was a minute ago, or null when it should appear on its new point (no match, or a move under 15 m).
+export function taxiGlideFrom(prevPoints, nextPoints) {
+  if (!prevPoints?.length) return (nextPoints || []).map(() => null);
+  return taxiMatches(prevPoints, nextPoints).map((m) => (m && m.dist >= TAXI_STILL_M ? prevPoints[m.index] : null));
+}
+
+// t is 0 at the previous poll and 1 at this one. Outside that, or with no origin, the taxi is on its new point.
+export function taxiGlideAt(from, to, t) {
+  if (!from || !Number.isFinite(t) || t < 0 || t >= 1) return to;
+  return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+}
+
+// One position per new point. t of 0 is the old point, t of 1 is the new one, and halfway is the midpoint.
+export function taxiGlide(prevPoints, nextPoints, t) {
+  const from = taxiGlideFrom(prevPoints, nextPoints);
+  return (nextPoints || []).map((q, i) => taxiGlideAt(from[i], q, t));
 }
 
 // LTA speed bands: one link from its start to its end. Band is an integer 1 through 8. Anything else is left out.
