@@ -21,7 +21,7 @@ export function initNight(map, app) {
   }, map.getLayer("building-3d") ? "building-3d" : undefined);
 
   let buildingDay, buildingSeen = false, mode = null;
-  const strokeDay = {};
+  const strokeDay = {}, haloDay = {};
 
   function remember() {
     if (!buildingSeen && map.getLayer("building-3d")) {
@@ -31,6 +31,13 @@ export function initNight(map, app) {
     for (const id of STROKE) {
       if (Object.hasOwn(strokeDay, id) || !map.getLayer(id)) continue;
       strokeDay[id] = map.getPaintProperty(id, "circle-stroke-color");
+    }
+    for (const id of HALO) {
+      if (Object.hasOwn(haloDay, id) || !map.getLayer(id)) continue;
+      haloDay[id] = {
+        color: map.getPaintProperty(id, "icon-halo-color"),
+        width: map.getPaintProperty(id, "icon-halo-width"),
+      };
     }
   }
 
@@ -60,9 +67,9 @@ export function initNight(map, app) {
     }
     if (buildingSeen && map.getLayer("building-3d")) paint("building-3d", "fill-extrusion-color", night ? WALL : buildingDay);
     for (const id of HALO) {
-      if (!map.getLayer(id)) continue;
-      paint(id, "icon-halo-color", GLOW);
-      paint(id, "icon-halo-width", night ? 4 : 0);
+      if (!map.getLayer(id) || !Object.hasOwn(haloDay, id)) continue;
+      paint(id, "icon-halo-color", night ? GLOW : haloDay[id].color);
+      paint(id, "icon-halo-width", night ? 4 : haloDay[id].width);
     }
     for (const id of STROKE) {
       if (!map.getLayer(id) || !Object.hasOwn(strokeDay, id)) continue;
