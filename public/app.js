@@ -183,9 +183,9 @@ function writeHash() {
 }
 function openSel(sel) {
   if (!sel) return;
-  if (sel.kind === "stop") app.bus?.showStop(sel.id);
-  else if (sel.kind === "service") app.bus?.showService(sel.id);
-  else if (sel.kind === "station") app.rail?.showStation(sel.id);
+  if (sel.kind === "stop") app.bus?.showStop(sel.id, { place: false });
+  else if (sel.kind === "service") app.bus?.showService(sel.id, undefined, { place: false });
+  else if (sel.kind === "station") app.rail?.showStation(sel.id, { place: false });
   else if (sel.kind === "plane") {
     const id = sel.id;
     app.planes?.ready?.then(() => {
