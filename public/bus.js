@@ -209,7 +209,7 @@ export async function initBus(map, app, sprites) {
   // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
   const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
   const when = (a) => { const m = mins(a); return m === "" ? "–" : m === 0 ? "<b>Arr</b>" : `${m} min`; };
-  function showStop(code) {
+  function showStop(code, opts) {
     const s = stops[code]; if (!s) return false;
     const head = `<h2>${esc(s.name)}</h2><p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>`;
     let timer = 0, alive = true, id = 0;
@@ -234,7 +234,7 @@ export async function initBus(map, app, sprites) {
     }
     id = showCard(`${head}<p class="sub">Loading arrivals…</p>`, () => { alive = false; clearTimeout(timer); clearLive(); }, { kind: "stop", id: String(code) });
     refresh();
-    map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
+    if (opts?.place !== false) map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
     return true;
   }
 
@@ -255,7 +255,7 @@ export async function initBus(map, app, sprites) {
          <div class="rail R${two ? "" : " none"}">${y ? "<i></i>" : ""}</div><div class="lbl R">${y ? stopLabel(y) : ""}</div>`).join("");
     return `<div class="ladder" style="--a:${ROUTE[0]};--b:${ROUTE[1]}">${head}${body}</div>`;
   }
-  async function showService(no, bus) {
+  async function showService(no, bus, opts) {
     const svc = services[no]; if (!svc) return false;
     const counts = svc.routes.map((r) => `${r.length} stops`).join(" · ");
     const follow = bus?.id ? followButton(bus.kind, bus.id) : "";
@@ -280,7 +280,7 @@ export async function initBus(map, app, sprites) {
     const b = new maplibregl.LngLatBounds(); routeStops.forEach((f) => b.extend(f.geometry.coordinates));
     // Follow already owns the camera. Fitting the whole route would yank it away from the bus.
     const following = document.querySelector("#card [data-follow-kind][aria-pressed='true']");
-    if (!b.isEmpty() && !following) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
+    if (!b.isEmpty() && !following && opts?.place !== false) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
     return true;
   }
 
