@@ -25,6 +25,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | Every bus in the city, zoomed out, moving along its route (about 4,200 at once) | simulated: each of the 802 route directions gets a bus every ~10 min at ~18 km/h, 5:30 am to 12:30 am, as LTA publishes no feed of all bus positions | simulated |
 | Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
 | Traffic camera photos, every minute | LTA via data.gov.sg (Open Data Licence) | live |
+| Free taxis, about every minute | data.gov.sg (Singapore Open Data Licence) | live |
 | Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
 | Weather in the status line, and Singapore time | Open-Meteo | live |
 | Basemap and 3D buildings | OpenFreeMap (OpenMapTiles, © OpenStreetMap) | static |
@@ -34,7 +35,7 @@ across the road on one row (LTA numbers them alike: 62129 faces 62121), and the 
 end. The weather pills on the left switch the rain radar, wind arrows and the temperature or humidity readings (with
 an estimated colour field between stations); the timeline steps back 3 hours in 15-minute steps. data.gov.sg allows an
 anonymous visitor about one request every 2.5 s, so the radar for the whole window comes in a few requests while a past
-moment's station readings take a few seconds to arrive. Click a station, stop, bus, train, plane or weather station for its card. Search takes a station name or code (`NE6`), a bus number
+moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg (Singapore Open Data Licence), updated about every minute. Click a station, stop, bus, train, plane or weather station for its card. Search takes a station name or code (`NE6`), a bus number
 (`190`) or a stop code (`08057`). The legend lists every line; click one for its stations in order.
 
 ## Layout
@@ -43,7 +44,7 @@ moment's station readings take a few seconds to arrive. Click a station, stop, b
   function when deployed
 - `server.mjs`: the local server: `public/` plus the relay
 - `public/app.js`: map, search, layer switches, click routing, status line
-- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`: one module per layer
+- `public/rail.js`, `bus.js`, `planes.js`, `weather.js`, `taxis.js`: one module per layer
 - `public/sprites.js`: cuts the Blender sprite sheets into map images and sizes them by zoom
 - `public/geo.js`: distances, bearings, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, sprite frames
   and turns from the on-screen direction of travel, putting a live bus on its road (which way it is going comes from

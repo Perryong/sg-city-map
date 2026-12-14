@@ -151,3 +151,31 @@ test("cameraPoints: a camera with no readable time is skipped (its photo's age i
   const cam = (id, timestamp) => ({ camera_id: id, image: "https://x/" + id + ".jpg", timestamp, location: { latitude: 1.3, longitude: 103.8 } });
   assert.deepEqual(cameraPoints({ items: [{ cameras: [cam("1", "not a time"), cam("2", "2026-12-14T01:16:02+08:00")] }] }).map((c) => c.id), ["2"]);
 });
+
+import { taxiPositions } from "../public/geo.js";
+
+test("taxiPositions: a MultiPoint of two good points and one NaN yields two points and a parsed time", () => {
+  const stamp = "2026-12-14T04:23:00+08:00";
+  const got = taxiPositions({
+    features: [{
+      geometry: { type: "MultiPoint", coordinates: [[103.8, 1.3], [NaN, 1.4], [103.85, 1.35]] },
+      properties: { timestamp: stamp, taxi_count: 3 },
+    }],
+  });
+  assert.deepEqual(got.points, [[103.8, 1.3], [103.85, 1.35]]);
+  assert.equal(got.updated, Date.parse(stamp));
+});
+
+test("taxiPositions: missing features yields an empty result", () => {
+  assert.deepEqual(taxiPositions({}), { updated: null, points: [] });
+});
+
+test("taxiPositions: a Point geometry is ignored", () => {
+  const got = taxiPositions({
+    features: [{
+      geometry: { type: "Point", coordinates: [103.8, 1.3] },
+      properties: { timestamp: "2026-12-14T04:23:00+08:00" },
+    }],
+  });
+  assert.deepEqual(got, { updated: null, points: [] });
+});

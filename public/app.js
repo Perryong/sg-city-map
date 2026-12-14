@@ -4,6 +4,7 @@ import { initRail } from "./rail.js";
 import { initBus } from "./bus.js";
 import { initPlanes } from "./planes.js";
 import { initCameras } from "./cameras.js";
+import { initTaxis } from "./taxis.js";
 import { initWeather } from "./weather.js";
 import { loadSprites } from "./sprites.js";
 import { showCard, esc } from "./ui.js";
@@ -45,10 +46,13 @@ map.on("load", async () => {
   const results = await Promise.allSettled([
     Promise.resolve().then(() => (app.planes = initPlanes(map, app))),
     Promise.resolve().then(() => (app.cameras = initCameras(map, app))),
+    Promise.resolve().then(() => (app.taxis = initTaxis(map, app))),
     // bus after rail: its layers slot in between the rail lines and the stations
     initRail(map, app, sprites).then((r) => (app.rail = r)).finally(() => initBus(map, app, sprites).then((b) => (app.bus = b))),
   ]);
   results.filter((r) => r.status === "rejected").forEach((r) => console.error(r.reason));
+  // dots sit above the buses so a taxi at the same spot is still visible; clicks are not handled, so they fall through
+  if (map.getLayer("taxi-dot")) map.moveLayer("taxi-dot");
   app.weather?.raise();
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
@@ -86,7 +90,13 @@ const sgTime = () => new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Si
 setInterval(() => {
   document.getElementById("clock").textContent = sgTime() + " SGT";
   const n = (k) => app[k]?.count() ?? 0;
-  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}`;
+  const taxisOn = document.querySelector('[data-group="taxis"]')?.checked;
+  const taxiCount = app.taxis?.count();
+  const taxis = !taxisOn ? ""
+    : taxiCount != null ? ` · ${taxiCount.toLocaleString("en-SG")} taxis`
+    : app.taxis?.unavailable() ? " · taxis unavailable"
+    : "";
+  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}${taxis}`;
 }, 1000);
 
 const WMO = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm, hail", 99: "thunderstorm, hail" };
@@ -105,7 +115,8 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>
     <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
     <li><b>Weather in the status line</b>: Open-Meteo.</li>
-    <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li></ul>
+    <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
+    <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
