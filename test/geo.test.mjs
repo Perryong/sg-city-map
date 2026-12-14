@@ -388,3 +388,23 @@ test("taxiPositions: a Point geometry is ignored", () => {
   });
   assert.deepEqual(got, { updated: null, points: [] });
 });
+
+import { taxiHeadings } from "../public/geo.js";
+const east = (p, m) => [p[0] + m / (111320 * Math.cos((p[1] * Math.PI) / 180)), p[1]];
+test("taxiHeadings: no previous snapshot gives no bearings", () => assert.deepEqual(taxiHeadings(null, [[103.85, 1.3]]), [null]));
+test("taxiHeadings: a taxi that moved 100 m east points east", () => {
+  const a = [103.85, 1.3], [b] = taxiHeadings({ points: [a], bearings: [null] }, [east(a, 100)]);
+  assert.ok(Math.abs(b - 90) < 1, b);
+});
+test("taxiHeadings: a 5 m move keeps the last bearing", () => {
+  const a = [103.85, 1.3];
+  assert.deepEqual(taxiHeadings({ points: [a], bearings: [200] }, [east(a, 5)]), [200]);
+});
+test("taxiHeadings: nothing within 300 m gives no bearing", () => {
+  const a = [103.85, 1.3];
+  assert.deepEqual(taxiHeadings({ points: [a], bearings: [200] }, [east(a, 400)]), [null]);
+});
+test("taxiHeadings: the nearer of two previous taxis is the match", () => {
+  const a = [103.85, 1.3], far = east(a, 250), [b] = taxiHeadings({ points: [far, a], bearings: [10, 200] }, [east(a, 3)]);
+  assert.equal(b, 200);
+});

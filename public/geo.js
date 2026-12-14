@@ -214,6 +214,29 @@ export function taxiPositions(json) {
   return out;
 }
 
+// The taxi feed has no IDs or headings. Match each new position to the nearest one in the previous snapshot (within
+// 300 m) and point it along that move, degrees clockwise from north. A move under 15 m (parked, GPS jitter) keeps the
+// last bearing; no match gives null. ponytail: nearest-neighbour matching, so two taxis passing can swap.
+export function taxiHeadings(prev, next) {
+  if (!prev?.points?.length) return next.map(() => null);
+  const CELL = 0.003, key = (x, y) => `${x},${y}`, grid = new Map();
+  prev.points.forEach((p, i) => {
+    const k = key(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL));
+    (grid.get(k) || grid.set(k, []).get(k)).push(i);
+  });
+  return next.map((q) => {
+    const cx = Math.floor(q[0] / CELL), cy = Math.floor(q[1] / CELL);
+    let best = -1, bd = 300;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+      for (const i of grid.get(key(cx + dx, cy + dy)) || []) { const d = metres(prev.points[i], q); if (d <= bd) { bd = d; best = i; } }
+    if (best < 0) return null;
+    if (bd < 15) return prev.bearings[best] ?? null;
+    const p = prev.points[best];
+    const b = Math.atan2((q[0] - p[0]) * Math.cos(((p[1] + q[1]) / 2) * RAD), q[1] - p[1]) / RAD;
+    return (b + 360) % 360;
+  });
+}
+
 // LTA speed bands: one link from its start to its end. Band is an integer 1 through 8. Anything else is left out.
 export function speedSegments(rows) {
   if (!Array.isArray(rows)) return [];

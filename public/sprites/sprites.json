@@ -20,5 +20,11 @@
    "SE"
   ],
   "pxPerMetre": 3.0
+ },
+ "taxi": {
+  "cell": 112,
+  "frames": 16,
+  "rows": [],
+  "pxPerMetre": 16
  }
 }
