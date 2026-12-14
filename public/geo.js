@@ -214,6 +214,46 @@ export function speedSegments(rows) {
   return out;
 }
 
+// LTA carpark availability. One place per CarParkID. Location is "lat lon", latitude first. A place with no such
+// location is left out. Every finite AvailableLots row for that id is kept. A non-array is no places.
+export function carparks(rows) {
+  if (!Array.isArray(rows)) return [];
+  const latLon = (location) => {
+    if (typeof location !== "string") return null;
+    const parts = location.trim().split(/\s+/);
+    if (parts.length !== 2) return null;
+    const lat = +parts[0], lon = +parts[1];
+    return Number.isFinite(lat) && Number.isFinite(lon) ? [lat, lon] : null;
+  };
+  const freeLots = (v) => {
+    if (typeof v === "boolean" || v == null || v === "") return null;
+    const n = +v;
+    return Number.isFinite(n) ? n : null;
+  };
+  const places = new Map();
+  for (const r of rows) {
+    if (r?.CarParkID == null || r.CarParkID === "") continue;
+    const id = String(r.CarParkID);
+    let place = places.get(id);
+    if (!place) {
+      place = { id, name: r.Development ?? "", area: r.Area ?? "", lat: null, lon: null, lots: [] };
+      places.set(id, place);
+    }
+    if (place.lat == null) {
+      const at = latLon(r.Location);
+      if (at) { place.lat = at[0]; place.lon = at[1]; }
+    }
+    const free = freeLots(r?.AvailableLots);
+    if (free != null) place.lots.push({ type: r.LotType == null ? "" : String(r.LotType), free });
+  }
+  const out = [];
+  for (const place of places.values()) {
+    if (place.lat == null) continue;
+    out.push({ id: place.id, name: place.name, area: place.area, lat: place.lat, lon: place.lon, lots: place.lots });
+  }
+  return out;
+}
+
 // LTA incidents. A row with no place, or with nothing to say, is left out.
 export function incidentPoints(rows) {
   if (!Array.isArray(rows)) return [];

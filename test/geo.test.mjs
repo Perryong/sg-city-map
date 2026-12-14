@@ -206,6 +206,46 @@ test("incidentPoints: a good incident keeps type, message, lon, lat", () => {
   }]), [{ type: "Vehicle breakdown", message: "On the left lane", lon: 103.85, lat: 1.31 }]);
 });
 
+import { carparks } from "../public/geo.js";
+
+test("carparks: two rows for one id become one place, latitude first", () => {
+  const got = carparks([
+    { CarParkID: "A", Area: "Marina", Development: "Suntec", Location: "1.29375 103.85718", AvailableLots: 12, LotType: "C", Agency: "LTA" },
+    { CarParkID: "A", Area: "Marina", Development: "Suntec", Location: "1.29375 103.85718", AvailableLots: 3, LotType: "Y", Agency: "LTA" },
+    { CarParkID: "A", Area: "Marina", Development: "Suntec", Location: "1.29375 103.85718", AvailableLots: "nope", LotType: "H", Agency: "LTA" },
+  ]);
+  assert.deepEqual(got, [{
+    id: "A", name: "Suntec", area: "Marina", lat: 1.29375, lon: 103.85718,
+    lots: [{ type: "C", free: 12 }, { type: "Y", free: 3 }],
+  }]);
+});
+
+test("carparks: a blank Location is dropped", () => {
+  const got = carparks([
+    { CarParkID: "B", Area: "X", Development: "Nowhere", Location: "", AvailableLots: 4, LotType: "C" },
+    { CarParkID: "A", Area: "Marina", Development: "Suntec", Location: "", AvailableLots: 0, LotType: "C" },
+    { CarParkID: "A", Area: "Marina", Development: "Suntec", Location: "1.31 103.85", AvailableLots: 60, LotType: "S" },
+  ]);
+  assert.deepEqual(got, [{
+    id: "A", name: "Suntec", area: "Marina", lat: 1.31, lon: 103.85,
+    lots: [{ type: "C", free: 0 }, { type: "S", free: 60 }],
+  }]);
+});
+
+test("carparks: a non-array returns []", () => {
+  assert.deepEqual(carparks(null), []);
+  assert.deepEqual(carparks({ value: [] }), []);
+});
+
+test("carparks: two places stay two places", () => {
+  const row = (id, lat) => ({ CarParkID: id, Area: "A", Development: id, Location: `${lat} 103.8`, AvailableLots: 1, LotType: "C" });
+  const got = carparks([row("1", "1.3"), row("2", "1.4")]);
+  assert.equal(got.length, 2);
+  assert.deepEqual(got.map((p) => p.id), ["1", "2"]);
+  assert.equal(got[0].lat, 1.3);
+  assert.equal(got[1].lon, 103.8);
+});
+
 test("taxiPositions: a Point geometry is ignored", () => {
   const got = taxiPositions({
     features: [{
