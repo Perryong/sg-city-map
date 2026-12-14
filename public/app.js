@@ -308,6 +308,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
     <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li>
     <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li>
+    <li><b>Train service alerts</b>: LTA DataMall, about every 90 seconds. The key stays on the server.</li>
     <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>

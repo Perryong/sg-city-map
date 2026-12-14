@@ -452,6 +452,27 @@ export function readView(hash) {
   return out;
 }
 
+// LTA train service alerts. The argument is the value object, or the whole response.
+// Status 2 is a disruption. Anything else, including a missing body, is normal service
+// and keeps no message: a Status 1 note can be about buses.
+export function trainAlerts(json) {
+  const none = { normal: true, messages: [], segments: [] };
+  const v = json?.value && typeof json.value === "object" && !Array.isArray(json.value) ? json.value : json;
+  if (!v || typeof v !== "object" || Number(v.Status) !== 2) return none;
+  const messages = (Array.isArray(v.Message) ? v.Message : [])
+    .map((m) => (typeof m?.Content === "string" ? m.Content.trim() : ""))
+    .filter(Boolean);
+  const segments = [];
+  for (const seg of Array.isArray(v.AffectedSegments) ? v.AffectedSegments : []) {
+    const line = String(seg?.Line ?? "").trim();
+    if (!line) continue;
+    const stations = String(seg?.Stations ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const shuttle = seg?.FreeMRTShuttle == null ? "" : String(seg.FreeMRTShuttle).trim();
+    segments.push({ line, stations, shuttle });
+  }
+  return { normal: false, messages, segments };
+}
+
 // LTA incidents. A row with no place, or with nothing to say, is left out.
 export function incidentPoints(rows) {
   if (!Array.isArray(rows)) return [];

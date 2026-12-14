@@ -41,7 +41,18 @@ export async function initRail(map, app, sprites) {
   if (sprites) map.addLayer({ id: "rail-train-3d", type: "symbol", source: "trains", minzoom: 12.5, filter: ["has", "img"],
     layout: { "icon-image": ["get", "img"], "icon-size": sprites.trainSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y" } });
   map.addLayer({ id: "rail-label", type: "symbol", source: "stations", minzoom: 12.2, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": z(10, 14), "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": "#1d1b18", "text-halo-color": "#fff", "text-halo-width": 1.6 } });
-  app.groups.rail = ["rail-casing", "rail-line", "rail-station", "rail-label"];
+  // red on top of the line's own colour. An empty filter matches nothing, so a normal service draws no red.
+  map.addLayer({
+    id: "rail-alert", type: "line", source: "rail", filter: ["in", ["get", "line"], ["literal", []]],
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#d42e12", "line-width": z(2.4, 7.5), "line-opacity": ["case", ["boolean", ["feature-state", "dim"], false], 0.2, 1] },
+  }, "rail-train");
+  map.addSource("rail-alert-stations", { type: "geojson", data: fc([]) });
+  map.addLayer({
+    id: "rail-alert-station", type: "circle", source: "rail-alert-stations",
+    paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 16], "circle-color": "transparent", "circle-stroke-color": "#d42e12", "circle-stroke-width": z(2, 3.5) },
+  }, "rail-label");
+  app.groups.rail = ["rail-casing", "rail-line", "rail-alert", "rail-station", "rail-alert-station", "rail-label"];
   app.groups.trains = ["rail-train", "rail-train-3d"];
 
   // ---- simulated trains ----
@@ -109,5 +120,50 @@ export async function initRail(map, app, sprites) {
     return !!st;
   }
   const where = (id) => { const tr = trainList[id]; return tr ? along(tr.p.m, tr.d) : null; };
-  return { showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where };
+
+  // LTA often names stations with codes such as JUR. rail.json mostly uses NS1-style refs, so an unmatched
+  // code highlights the whole line. No partial stretch is drawn.
+  let alert = { normal: true, messages: [], segments: [] };
+  const banner = document.getElementById("train-alert");
+  function paintAlert(next) {
+    alert = next;
+    const lines = [...new Set(next.segments.map((s) => s.line).filter((id) => LINE[id]))];
+    map.setFilter("rail-alert", ["in", ["get", "line"], ["literal", lines]]);
+    const codes = new Set();
+    for (const seg of next.segments) for (const code of seg.stations) codes.add(String(code).toUpperCase());
+    const hits = codes.size ? stations.filter((s) => s.codes.some((c) => codes.has(c.toUpperCase()))) : [];
+    map.getSource("rail-alert-stations").setData(fc(hits.map((s) => ({
+      type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+    }))));
+    if (next.normal) {
+      banner.hidden = true;
+      banner.textContent = "";
+      return;
+    }
+    banner.textContent = next.messages[0] || "Train service disrupted";
+    banner.hidden = false;
+  }
+  banner.addEventListener("click", () => {
+    if (alert.normal) return;
+    const body = alert.messages.map((m) => `<p>${esc(m)}</p>`).join("") || "<p>Train service disrupted.</p>";
+    const shuttles = [...new Set(alert.segments.map((s) => s.shuttle.trim()).filter((s) => s && !/^no$/i.test(s)))];
+    const shuttle = shuttles.length ? `<h3>Free shuttle</h3>${shuttles.map((s) => `<p>${esc(s)}</p>`).join("")}` : "";
+    showCard(`<h2>Train service</h2>${body}${shuttle}<p class="note">Train alerts: LTA DataMall</p>`);
+  });
+  async function poll() {
+    try {
+      const r = await fetch("/api/alerts");
+      if (!r.ok) throw new Error(String(r.status));
+      const j = await r.json();
+      if (typeof j.normal !== "boolean" || !Array.isArray(j.messages) || !Array.isArray(j.segments)) throw new Error("bad payload");
+      paintAlert(j);
+      app.trainAlertsPolled = true;
+    } catch { /* a failed fetch keeps the last alert */ }
+  }
+  app.applyTrainAlerts = paintAlert;
+  if (window.smallsg) window.smallsg.applyTrainAlerts = paintAlert;
+  poll();
+  setInterval(poll, 90 * 1000);
+
+  return { showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert };
 }

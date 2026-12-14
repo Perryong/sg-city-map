@@ -29,6 +29,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | Traffic camera photos, every minute | LTA via data.gov.sg (Open Data Licence) | live |
 | Free taxis, about every minute | data.gov.sg (Singapore Open Data Licence) | live |
 | Traffic speeds and incidents, about every 5 minutes | LTA DataMall (the key stays on the server) | live |
+| Train service alerts, about every 90 seconds | LTA DataMall (the key stays on the server) | live |
 | Carparks, about every minute | LTA DataMall (the key stays on the server). The colour is how many car lots are free | live |
 | Weather layers: rain radar, wind, temperature, humidity, with a 3-hour timeline | NEA via data.gov.sg (Singapore Open Data Licence): radar every 5 min, ~17 stations every minute | live |
 | Air quality | NEA via data.gov.sg (Singapore Open Data Licence): 24-hour PSI and one-hour PM2.5 by region, and the UV index | live |
@@ -47,6 +48,7 @@ moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg 
 
 - `api/planes.js`: the ADS-B relay (those feeds block browser calls), at most one upstream request per 5 s; a Vercel
   function when deployed
+- `api/alerts.js`: LTA train service alerts, kept 60 s (needs `LTA_KEY`)
 - `api/frequencies.js`: each bus service's LTA headway by time of day, kept 6 hours (needs `LTA_KEY`)
 - `server.mjs`: the local server: `public/` plus the relay
 - `public/app.js`: map, search, layer switches, click routing, status line, day and night
@@ -54,11 +56,11 @@ moment's station readings take a few seconds to arrive. Free taxis: data.gov.sg 
 - `public/sprites.js`: cuts the Blender sprite sheets into map images and sizes them by zoom
 - `public/geo.js`: distances, bearings, sun altitude, walking a line, train spacing, dead reckoning, great-circle routes, weather fields and colour scales, regional PSI readings, sprite frames
   and turns from the on-screen direction of travel, putting a live bus on its road (which way it is going comes from
-  its stops, then from how it moves), LTA speed bands, incidents, carpark lots and bus headway ranges, the two-direction stop diagram (tested in `test/`)
+  its stops, then from how it moves), LTA speed bands, incidents, train service alerts, carpark lots and bus headway ranges, the two-direction stop diagram (tested in `test/`)
 
 ## Deploying
 
 On Vercel (`vercel deploy --prod`): `vercel.json` serves `public/` as static files and runs `api/planes.js` as a
-function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. `api/arrivals.js` (live buses), `api/traffic.js` (road speeds and incidents), `api/carparks.js` (free lots) and `api/frequencies.js` (simulated bus headways) need a free
+function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. `api/arrivals.js` (live buses), `api/traffic.js` (road speeds and incidents), `api/carparks.js` (free lots), `api/alerts.js` (train service alerts) and `api/frequencies.js` (simulated bus headways) need a free
 LTA DataMall key in the `LTA_KEY` environment variable: `vercel env add LTA_KEY production --sensitive` there, a
 `.env` file (`LTA_KEY=...`, gitignored) for `node server.mjs`. Live at https://sg-city-map.vercel.app.
