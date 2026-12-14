@@ -367,7 +367,8 @@ test("writeView round-trips a full view and omits empty fields", () => {
   const hash = writeView(state);
   assert.equal(hash, "z=13.20&lat=1.30000&lon=103.85000&b=-25.0&p=55.0&on=rail,buses&wx=wind,rain&sel=stop:08057");
   assert.deepEqual(readView(hash), state);
-  assert.equal(writeView({ z: null, lat: "", lon: 103.85, on: [], wx: "", sel: null }), "lon=103.85000");
+  assert.equal(writeView({ z: null, lat: "", lon: 103.85, on: [], wx: "", sel: null }), "lon=103.85000&on=");
+  assert.deepEqual(readView("on=&wx="), { on: [], wx: [] });
 });
 
 test("readView drops a bad zoom and keeps the latitude", () => {

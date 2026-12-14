@@ -393,10 +393,9 @@ export function writeView(state) {
   }
   for (const key of ["on", "wx"]) {
     const v = state[key];
-    if (v == null || v === "") continue;
-    const s = (Array.isArray(v) ? v : [v]).filter((x) => x != null && x !== "").join(",");
-    if (s === "") continue;
-    parts.push(`${key}=${s}`);
+    if (!Array.isArray(v)) continue;
+    // An empty list is written, so a link can restore every layer turned off.
+    parts.push(`${key}=${v.filter((x) => x != null && x !== "").join(",")}`);
   }
   const sel = state.sel;
   if (sel && VIEW_KINDS.has(sel.kind) && sel.id != null && sel.id !== "") parts.push(`sel=${sel.kind}:${sel.id}`);
@@ -417,10 +416,8 @@ export function readView(hash) {
   }
   for (const key of ["on", "wx"]) {
     if (!params.has(key)) continue;
-    const text = params.get(key);
-    if (text == null || text === "") continue;
-    const list = text.split(",").filter((x) => x !== "");
-    if (list.length) out[key] = list;
+    const text = params.get(key) ?? "";
+    out[key] = text === "" ? [] : text.split(",").filter((x) => x !== "");
   }
   const sel = params.get("sel");
   if (sel) {
