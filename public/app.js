@@ -6,6 +6,7 @@ import { initPlanes } from "./planes.js";
 import { initCameras } from "./cameras.js";
 import { initTaxis } from "./taxis.js";
 import { initTraffic } from "./traffic.js";
+import { initCarparks } from "./carparks.js";
 import { initWeather } from "./weather.js";
 import { loadSprites } from "./sprites.js";
 import { showCard, esc } from "./ui.js";
@@ -23,7 +24,8 @@ map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bott
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
 
 // layers register their click handlers here; a click goes to the first registered layer under the pointer
-// (planes before trains before stations before bus stops), so one click never opens two cards
+// (planes, then cameras, incidents, carparks, then trains, stations and stops), so one click never opens two cards.
+// Speed lines are not clickable, so a carpark under a line still opens.
 const handlers = [];
 const app = { groups: { buildings: ["building-3d"] }, onClick: (layer, fn) => handlers.push({ layer, fn }) };
 window.smallsg = { map, app };   // for poking at from the console
@@ -49,12 +51,13 @@ map.on("load", async () => {
     Promise.resolve().then(() => (app.cameras = initCameras(map, app))),
     Promise.resolve().then(() => (app.taxis = initTaxis(map, app))),
     Promise.resolve().then(() => (app.traffic = initTraffic(map, app))),
+    Promise.resolve().then(() => (app.carparks = initCarparks(map, app))),
     // bus after rail: its layers slot in between the rail lines and the stations
     initRail(map, app, sprites).then((r) => (app.rail = r)).finally(() => initBus(map, app, sprites).then((b) => (app.bus = b))),
   ]);
   results.filter((r) => r.status === "rejected").forEach((r) => console.error(r.reason));
   // taxis above the buses so a taxi at the same spot is still visible; clicks are not handled, so they fall through.
-  // speed lines sit under the vehicles. incident dots sit above the taxis. stations stay on top.
+  // speed lines sit under the vehicles. incident dots sit on top, and carpark pins sit just under those dots.
   if (map.getLayer("taxi-dot")) map.moveLayer("taxi-dot");
   const vehicles = ["rail-train", "rail-train-3d", "bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d", "taxi-dot"];
   const stack = map.getStyle().layers;
@@ -65,6 +68,10 @@ map.on("load", async () => {
   }
   if (map.getLayer("traffic-speed") && under) map.moveLayer("traffic-speed", under);
   if (map.getLayer("traffic-incident")) map.moveLayer("traffic-incident");
+  if (map.getLayer("carpark-pin")) {
+    if (map.getLayer("traffic-incident")) map.moveLayer("carpark-pin", "traffic-incident");
+    else if (map.getLayer("traffic-speed")) map.moveLayer("carpark-pin");
+  }
   app.weather?.raise();
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
@@ -114,7 +121,13 @@ setInterval(() => {
     : incidentCount != null ? ` · ${incidentCount.toLocaleString("en-SG")} incidents`
     : app.traffic?.unavailable() ? " · traffic unavailable"
     : "";
-  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}${taxis}${traffic}`;
+  const carparksOn = document.querySelector('[data-group="carparks"]')?.checked;
+  const carparkCount = app.carparks?.count();
+  const carparks = !carparksOn ? ""
+    : carparkCount != null ? ` · ${carparkCount.toLocaleString("en-SG")} carparks`
+    : app.carparks?.unavailable() ? " · carparks unavailable"
+    : "";
+  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}${taxis}${traffic}${carparks}`;
 }, 1000);
 
 const WMO = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm, hail", 99: "thunderstorm, hail" };
@@ -135,7 +148,8 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Weather in the status line</b>: Open-Meteo.</li>
     <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
     <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li>
-    <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li></ul>
+    <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li>
+    <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
