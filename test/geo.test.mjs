@@ -170,6 +170,42 @@ test("taxiPositions: missing features yields an empty result", () => {
   assert.deepEqual(taxiPositions({}), { updated: null, points: [] });
 });
 
+import { speedSegments, incidentPoints } from "../public/geo.js";
+
+test("speedSegments: two good rows and one with band 9 yield two segments", () => {
+  const row = (id, band, lon) => ({
+    LinkID: id, RoadName: "PIE", RoadCategory: "E", SpeedBand: band,
+    StartLon: lon, StartLat: 1.3, EndLon: lon + 0.01, EndLat: 1.31,
+  });
+  assert.deepEqual(speedSegments([row("a", 1, 103.8), row("b", 9, 103.9), row("c", 8, 104)]), [
+    { id: "a", road: "PIE", category: "E", band: 1, start: [103.8, 1.3], end: [103.81, 1.31] },
+    { id: "c", road: "PIE", category: "E", band: 8, start: [104, 1.3], end: [104.01, 1.31] },
+  ]);
+});
+
+test("speedSegments: a row with a non-finite coordinate is dropped", () => {
+  assert.deepEqual(speedSegments([{
+    LinkID: "x", RoadName: "A", RoadCategory: "1", SpeedBand: 3,
+    StartLon: NaN, StartLat: 1.3, EndLon: 103.8, EndLat: 1.3,
+  }]), []);
+});
+
+test("speedSegments: a non-array yields []", () => {
+  assert.deepEqual(speedSegments(null), []);
+  assert.deepEqual(speedSegments({ value: [] }), []);
+  assert.deepEqual(incidentPoints(null), []);
+});
+
+test("incidentPoints: an empty message is dropped", () => {
+  assert.deepEqual(incidentPoints([{ Type: "Accident", Message: "", Latitude: 1.3, Longitude: 103.8 }]), []);
+});
+
+test("incidentPoints: a good incident keeps type, message, lon, lat", () => {
+  assert.deepEqual(incidentPoints([{
+    Type: "Vehicle breakdown", Message: "On the left lane", Latitude: 1.31, Longitude: 103.85,
+  }]), [{ type: "Vehicle breakdown", message: "On the left lane", lon: 103.85, lat: 1.31 }]);
+});
+
 test("taxiPositions: a Point geometry is ignored", () => {
   const got = taxiPositions({
     features: [{

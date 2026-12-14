@@ -5,6 +5,7 @@ import { initBus } from "./bus.js";
 import { initPlanes } from "./planes.js";
 import { initCameras } from "./cameras.js";
 import { initTaxis } from "./taxis.js";
+import { initTraffic } from "./traffic.js";
 import { initWeather } from "./weather.js";
 import { loadSprites } from "./sprites.js";
 import { showCard, esc } from "./ui.js";
@@ -47,12 +48,23 @@ map.on("load", async () => {
     Promise.resolve().then(() => (app.planes = initPlanes(map, app))),
     Promise.resolve().then(() => (app.cameras = initCameras(map, app))),
     Promise.resolve().then(() => (app.taxis = initTaxis(map, app))),
+    Promise.resolve().then(() => (app.traffic = initTraffic(map, app))),
     // bus after rail: its layers slot in between the rail lines and the stations
     initRail(map, app, sprites).then((r) => (app.rail = r)).finally(() => initBus(map, app, sprites).then((b) => (app.bus = b))),
   ]);
   results.filter((r) => r.status === "rejected").forEach((r) => console.error(r.reason));
-  // dots sit above the buses so a taxi at the same spot is still visible; clicks are not handled, so they fall through
+  // taxis above the buses so a taxi at the same spot is still visible; clicks are not handled, so they fall through.
+  // speed lines sit under the vehicles. incident dots sit above the taxis. stations stay on top.
   if (map.getLayer("taxi-dot")) map.moveLayer("taxi-dot");
+  const vehicles = ["rail-train", "rail-train-3d", "bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d", "taxi-dot"];
+  const stack = map.getStyle().layers;
+  let under = null, underAt = Infinity;
+  for (const id of vehicles) {
+    const i = stack.findIndex((l) => l.id === id);
+    if (i !== -1 && i < underAt) { underAt = i; under = id; }
+  }
+  if (map.getLayer("traffic-speed") && under) map.moveLayer("traffic-speed", under);
+  if (map.getLayer("traffic-incident")) map.moveLayer("traffic-incident");
   app.weather?.raise();
   document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
@@ -96,7 +108,13 @@ setInterval(() => {
     : taxiCount != null ? ` · ${taxiCount.toLocaleString("en-SG")} taxis`
     : app.taxis?.unavailable() ? " · taxis unavailable"
     : "";
-  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}${taxis}`;
+  const trafficOn = document.querySelector('[data-group="traffic"]')?.checked;
+  const incidentCount = app.traffic?.incidents();
+  const traffic = !trafficOn ? ""
+    : incidentCount != null ? ` · ${incidentCount.toLocaleString("en-SG")} incidents`
+    : app.traffic?.unavailable() ? " · traffic unavailable"
+    : "";
+  document.getElementById("counts").textContent = `${n("planes")} planes · ${n("rail")} trains (simulated)${app.bus ? " · " + app.bus.status() : ""}${taxis}${traffic}`;
 }, 1000);
 
 const WMO = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm, hail", 99: "thunderstorm, hail" };
@@ -116,7 +134,8 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Weather layers</b>: NEA via data.gov.sg (Singapore Open Data Licence): the rain radar every 5 minutes, and wind, temperature and humidity from its weather stations every minute. Colours between stations are estimates. The timeline steps back 3 hours.</li>
     <li><b>Weather in the status line</b>: Open-Meteo.</li>
     <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
-    <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li></ul>
+    <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li>
+    <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
     <li><b>Bus routes and stops</b>: LTA DataMall, via busrouter.sg. Zoomed out, the buses are simulated along these routes.</li>
