@@ -1,6 +1,7 @@
 // Traffic cameras: LTA's expressway cameras via data.gov.sg (Singapore Open Data Licence), a new photo about every
 // minute. A pin per camera; click one for its latest photo, which follows each refresh while the card is open (the
 // feed's photo links expire after ~15 min, so the newest link is always the one shown).
+import { cameraNames, cameraTitle } from "./data/camera-names.js";
 import { cameraPoints } from "./geo.js";
 import { showCard, updateCard, isOpen, esc } from "./ui.js";
 
@@ -18,8 +19,9 @@ export function initCameras(map, app) {
   // gone: the feed no longer lists this camera, so its last photo is shown as that, not as current
   const card = (c, gone = false) => {
     const mins = Math.max(0, Math.round((Date.now() - c.t) / 60000)), when = sgt(c.t);
-    return `<h2>Traffic camera ${esc(c.id)}</h2>
-      <img class="photo" src="${esc(c.image)}" alt="Traffic camera ${esc(c.id)}, ${when}" width="1920" height="1080">
+    const title = cameraTitle(c.id, cameraNames);
+    return `<h2>${esc(title)}</h2>
+      <img class="photo" src="${esc(c.image)}" alt="${esc(title)}, ${when}" width="1920" height="1080">
       <p class="sub">Taken ${when} SGT, ${mins ? `${mins} min ago` : "just now"}</p>
       ${gone ? `<p class="note">This camera isn't reporting right now; showing its last photo.</p>` : failed ? `<p class="note">Couldn't update the photo; showing the last one.</p>` : ""}
       <p class="note">Traffic cameras: LTA via data.gov.sg (Singapore Open Data Licence)</p>`;
