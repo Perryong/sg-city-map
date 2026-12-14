@@ -3,6 +3,7 @@
 // the timeline steps back through the last 3 hours. Air is the latest regional PSI and the UV index. The timeline leaves it alone.
 import { idw, ramp, airReading, psiBand, rainStreak } from "./geo.js";
 import { showCard, esc } from "./ui.js";
+import { eased, onActivity } from "./pace.js";
 
 const API = "https://api-open.data.gov.sg/v2/real-time/api/";
 const STEP = 15 * 60000, STEPS = 12;                       // the timeline: every 15 min back to 3 h ago, then now
@@ -217,10 +218,18 @@ export function initWeather(map, app) {
     return true;
   }
   const still = matchMedia("(prefers-reduced-motion: reduce)");   // the arrows alone, for anyone who asked for less motion
-  let flowing = false;
-  (function frame() {
-    requestAnimationFrame(frame);
-    if (!on.wind || !uv || still.matches || document.hidden) { if (flowing) { wipe(); flowing = false; } return; }
+  let flowing = false, windLoop = 0;
+  function startWind() {
+    if (!windLoop) windLoop = requestAnimationFrame(windFrame);
+  }
+  function windFrame() {
+    windLoop = requestAnimationFrame(windFrame);
+    if (!on.wind || !uv || still.matches || document.hidden || eased()) {
+      if (flowing) { wipe(); flowing = false; }
+      // Hidden and reduced motion keep this loop and draw nothing. Idle, data saver, and a low battery stop it until activity resumes.
+      if (eased() && !document.hidden && !still.matches) { cancelAnimationFrame(windLoop); windLoop = 0; }
+      return;
+    }
     flowing = true;
     // fade what is there a little, then draw each particle's next step on top
     fctx.globalCompositeOperation = "destination-in"; fctx.fillStyle = "rgba(0,0,0,0.96)"; fctx.fillRect(0, 0, flow.width, flow.height);
@@ -238,12 +247,13 @@ export function initWeather(map, app) {
       fctx.beginPath(); fctx.moveTo(a.x, a.y); fctx.lineTo(nx, ny); fctx.stroke();
       p.lon = to.lng; p.lat = to.lat; p.age++;
     }
-  })();
+  }
+  startWind();
 
   // ---- rain streaks, on their own canvas (the wind canvas stays wind) ----
   // The radar picture for this timeline moment. A dry pixel draws nothing. Heavier rain is longer, more opaque,
   // and appears more often. Each streak leans with the wind already estimated at that point.
-  // The loop runs only while Rain radar is on, the tab is visible, and reduced motion is off.
+  // The loop runs only while Rain radar is on, the tab is visible, reduced motion is off, and eased() is false.
   let rainUrl = null, rainGen = 0, rainImg = null, rainFrame = 0;
   const drops = Array.from({ length: 900 }, () => ({ lon: 0, lat: 0, life: 0 }));
   // NEA's radar is a transparent PNG. Colour runs cyan (light) through green, yellow and red to magenta (heavy).
@@ -306,7 +316,7 @@ export function initWeather(map, app) {
     };
     img.src = url;
   }
-  function raining() { return on.rain && rainImg && !still.matches && !document.hidden; }
+  function raining() { return on.rain && rainImg && !still.matches && !document.hidden && !eased(); }
   function stopRain() {
     cancelAnimationFrame(rainFrame); rainFrame = 0;
     sctx.globalAlpha = 1;
@@ -367,6 +377,8 @@ export function initWeather(map, app) {
   }
   armMotion();
   document.addEventListener("visibilitychange", () => (document.hidden ? stopRain() : startRain()));
+  onActivity(startWind);
+  onActivity(startRain);
 
   // ---- the pills, legends and timeline ----
   const pills = [...document.querySelectorAll("#wx [data-wx]")], legend = document.getElementById("wx-legend");
