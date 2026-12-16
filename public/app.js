@@ -340,7 +340,16 @@ map.on("moveend", () => {
   moveTimer = setTimeout(writeHash, 400);
 });
 document.getElementById("wx").addEventListener("click", (e) => { if (e.target.closest("[data-wx]")) writeHash(); });
-onCardOpen(writeHash);
+const layersBtn = document.getElementById("layers-btn"), layerPanel = document.getElementById("layer-panel");
+function setLayers(open) {
+  layerPanel.classList.toggle("open", open);
+  layersBtn.setAttribute("aria-expanded", String(open));
+}
+layersBtn.addEventListener("click", () => setLayers(layersBtn.getAttribute("aria-expanded") !== "true"));
+onCardOpen(() => {
+  writeHash();
+  if (matchMedia("(max-width: 640px)").matches) setLayers(false);
+});
 
 // ---- search: a station, a bus, a stop, or a place in Singapore ----
 const qInput = document.getElementById("q"), hits = document.getElementById("hits");

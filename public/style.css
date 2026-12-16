@@ -36,10 +36,17 @@ body:has(#train-alert:not([hidden])) #wx { margin-top: 40px; }
 #hits button { display: block; width: 100%; border: 0; background: none; padding: 6px 8px; font: inherit; text-align: left; cursor: pointer; color: inherit; }
 #hits button:hover { background: #f3efe6; }
 #hits .kind { display: block; color: #6b6560; font-size: 12px; }
+@media (min-width: 641px) { #layer-panel { display: contents; } }
 @media (min-width: 900px) { .bar { flex-wrap: nowrap; } }
 @media (min-width: 641px) and (max-width: 899px) { nav#wx { top: 116px; } }
 #q { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; font: inherit; }
 /* map layers as pills, the same vocabulary as the weather pills; the checkbox stays for keyboard and screen readers */
+#layers-btn {
+  display: none; flex: none; align-items: center; min-height: 36px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink);
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+#layers-btn[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .toggles { display: flex; flex-wrap: nowrap; gap: 6px; }
 .toggles label {
   display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px;
@@ -135,20 +142,35 @@ button.follow[aria-pressed="true"]:hover { background: #3a3631; }
 #timeline .sub { flex: none; color: var(--muted); font-size: 12px; }
 
 @media (max-width: 640px) {
-  /* one scrolling row of layer pills, then one row of weather pills, so the map keeps the screen */
+  /* search and one Layers button. The pills open underneath, so nothing sits off the edge of the screen. */
   #top { right: 10px; width: auto; }
-  #search { flex: 1 1 150px; width: auto; }
-  .toggles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; font-size: 13px; margin: 0 -12px; padding: 0 12px; flex: 1 1 100%; }
-  .toggles label { padding: 0 11px; }
+  .brand { width: 10px; overflow: hidden; font-size: 0; }
+  .brand::before { margin-right: 0; }
+  #search { flex: 1 1 120px; width: auto; min-width: 0; }
+  #layers-btn { display: inline-flex; }
+  #layer-panel { display: none; flex: 1 1 100%; padding-top: 8px; }
+  #layer-panel.open { display: block; }
+  .toggles { flex-wrap: wrap; overflow: visible; font-size: 13px; }
+  .toggles label { min-height: 36px; padding: 0 12px; }
   #lines { display: none; }
-  #wx { top: 112px; grid-auto-flow: column; gap: 6px; max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
-  #wx [data-wx] { min-height: 32px; padding: 0 11px; font-size: 13px; white-space: nowrap; }
+  #wx { position: static; display: flex; flex-wrap: wrap; gap: 6px; max-width: none; overflow: visible; margin-top: 8px; padding: 0; }
+  #wx [data-wx] { min-height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; box-shadow: none; }
   #wx-legend, #timeline .sub { display: none; }
   #wx-when { min-width: 0; }
-  .status { gap: 2px 12px; font-size: 12px; }
-  #timeline { bottom: 56px; }
-  .maplibregl-ctrl-bottom-right { bottom: 104px; }
-  #card { top: auto; bottom: 40px; max-height: 50vh; }
+  .status {
+    flex-wrap: nowrap; gap: 8px; font-size: 12px; white-space: nowrap; overflow: hidden;
+    padding-bottom: calc(7px + env(safe-area-inset-bottom));
+  }
+  .status #counts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #timeline { bottom: calc(44px + env(safe-area-inset-bottom)); }
+  body:has(#card:not([hidden])) #timeline { display: none; }
+  .maplibregl-ctrl-bottom-right { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  body:has(#card:not([hidden])) .maplibregl-ctrl-bottom-right { bottom: auto; top: 72px; }
+  #card {
+    top: auto; bottom: calc(36px + env(safe-area-inset-bottom)); left: 8px; right: 8px; width: auto;
+    max-height: 46vh; border-radius: 14px 14px 10px 10px;
+  }
+  #card .x { width: 40px; height: 40px; }
 }
 
 /* a bus service: number badge, then its two directions side by side (after busrouter.sg's route view) */
