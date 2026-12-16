@@ -5,7 +5,7 @@ import { idw, ramp, airReading, psiBand, rainStreak } from "./geo.js";
 import { showCard, esc } from "./ui.js";
 import { eased, onActivity } from "./pace.js";
 
-const API = "https://api-open.data.gov.sg/v2/real-time/api/";
+const API = "/api/weather?path=";   // a cached proxy of data.gov.sg's real-time API
 const STEP = 15 * 60000, STEPS = 12;                       // the timeline: every 15 min back to 3 h ago, then now
 const BOX = [103.58, 1.17, 104.1, 1.48];                   // what the colour fields cover: Singapore
 const GRID = [208, 124];                                   // field pixels across that box (~250 m each)
@@ -42,7 +42,7 @@ function get(path, wanted = () => true) {
       if (!wanted()) throw new Error("no longer wanted");
       tokens -= 1;
       try {
-        const r = await fetch(API + path);
+        const r = await fetch(API + encodeURIComponent(path));
         if (!r.ok) throw new Error(`${path}: ${r.status}`);
         return (await r.json()).data;
       } catch (e) {

@@ -28,6 +28,8 @@ const map = new maplibregl.Map({
   attributionControl: false,   // credits live in "About the data"; the footer keeps the OpenStreetMap notice its licence asks for
 });
 watchGestures(map);   // vehicles and weather hold still while the user zooms or pans, then catch up
+// the basemap names a few POI icons (atm, gate, office…) its sprite lacks; a blank stands in, as before, without the console warning
+map.on("styleimagemissing", (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
 // the line list starts open only where there is room for it beside the weather pills
 document.getElementById("lines").open = innerHeight > 760;
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
