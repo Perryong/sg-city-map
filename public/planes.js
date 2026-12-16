@@ -99,7 +99,6 @@ export function initPlanes(map, app) {
     const f = fr?.flightroute, craft = ac?.aircraft;
     if (f?.origin && f?.destination) { route = { o: [f.origin.longitude, f.origin.latitude], d: [f.destination.longitude, f.destination.latitude] }; drawRoute(); }
     updateCard(id, `${head}<p class="sub">${esc(f?.airline?.name || craft?.registered_owner || "")}</p>
-      ${craft?.url_photo_thumbnail ? `<img class="photo" src="${esc(craft.url_photo_thumbnail)}" alt="Photo of ${esc(a.r || "the aircraft")}">` : ""}
       ${f ? `<h3>Route</h3><table><tr><td>From</td><td>${airport(f.origin)}</td></tr><tr><td>To</td><td>${airport(f.destination)}</td></tr></table>` : `<p class="sub">Route unknown for this callsign.</p>`}
       <h3>Now</h3>${facts()}${craft ? `<p class="sub">${esc(craft.manufacturer)} ${esc(craft.type)}</p>` : ""}
       <p class="note">Position: live ADS-B (adsb.lol / adsb.fi). Route: adsbdb, by callsign; the line is the great-circle path, not the filed flight plan.</p>`);

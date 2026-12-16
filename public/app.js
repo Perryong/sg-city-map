@@ -31,7 +31,7 @@ watchGestures(map);   // vehicles and weather hold still while the user zooms or
 // the line list starts open only where there is room for it beside the weather pills
 document.getElementById("lines").open = innerHeight > 760;
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
-const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } });
+const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });   // tracking fires trackuserlocationstart, which opens Near me
 map.addControl(locate, "bottom-right");
 
 // layers register their click handlers here; a click goes to the first registered layer under the pointer
