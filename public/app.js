@@ -11,7 +11,7 @@ import { initWeather } from "./weather.js";
 import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
 import { followStep, followEase } from "./follow.js";
-import { eased, onActivity } from "./pace.js";
+import { eased, onActivity, watchGestures } from "./pace.js";
 import { writeView, readView } from "./geo.js";
 import { nearMe, formatDistance, nextArrival, howSoon } from "./near.js";
 import { busLoad } from "./bus-load.js";
@@ -27,6 +27,7 @@ const map = new maplibregl.Map({
   minZoom: 3,   // low enough to follow a flight route to where it goes
   attributionControl: false,   // credits live in "About the data"; the footer keeps the OpenStreetMap notice its licence asks for
 });
+watchGestures(map);   // vehicles and weather hold still while the user zooms or pans, then catch up
 // the line list starts open only where there is room for it beside the weather pills
 document.getElementById("lines").open = innerHeight > 760;
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");

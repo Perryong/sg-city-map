@@ -38,3 +38,11 @@ test("45 seconds without input stops motion", () => {
   assert.equal(easeOff({ ...moving, idleMs: 44999 }), false);
   assert.equal(easeOff({ ...moving, idleMs: 45000 }), true);
 });
+
+test("a zoom or pan under the user's finger stops motion", () => {
+  assert.equal(easeOff({ hidden: false, saveData: false, idleMs: 0, gesture: true }), true);
+});
+
+test("motion comes back once the gesture ends", () => {
+  assert.equal(easeOff({ hidden: false, saveData: false, idleMs: 0, gesture: false }), false);
+});
