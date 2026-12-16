@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Small SG</title>
   <meta name="theme-color" content="#fbf7ef">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,13 +18,15 @@
 
   <div id="top">
   <header class="bar">
-    <strong class="brand">Small SG</strong>
+    <strong class="brand" aria-label="Small SG">Small SG</strong>
     <form id="search" autocomplete="off">
       <input id="q" list="suggest" placeholder="Station, bus, stop or place" aria-label="Search" autocomplete="off">
       <datalist id="suggest"></datalist>
       <ul id="hits" hidden></ul>
     </form>
-    <div class="toggles" role="group" aria-label="Layers">
+    <button type="button" id="layers-btn" aria-expanded="false" aria-controls="layer-panel">Layers</button>
+    <div id="layer-panel">
+    <div class="toggles" role="group" aria-label="Map layers">
       <label><input type="checkbox" data-group="rail" checked> MRT/LRT</label>
       <label><input type="checkbox" data-group="trains" checked> Trains</label>
       <label><input type="checkbox" data-group="buses" checked> Buses</label>
@@ -36,20 +38,20 @@
       <label><input type="checkbox" data-group="cameras" checked> Cameras</label>
       <label><input type="checkbox" data-group="buildings" checked> 3D</label>
     </div>
+    <nav id="wx" aria-label="Weather layers">
+      <button data-wx="wind" aria-pressed="true">Wind</button>
+      <button data-wx="rain" aria-pressed="true">Rain radar</button>
+      <button data-wx="temp" aria-pressed="false">Temperature</button>
+      <button data-wx="hum" aria-pressed="false">Humidity</button>
+      <button data-wx="air" aria-pressed="false">Air</button>
+      <div id="wx-legend" aria-label="Weather scales"></div>
+    </nav>
+    </div>
   </header>
   <button id="train-alert" type="button" hidden></button>
   </div>
 
   <details id="lines"><summary>Rail lines</summary><section id="legend" aria-label="Rail lines"></section></details>
-
-  <nav id="wx" aria-label="Weather layers">
-    <button data-wx="wind" aria-pressed="true">Wind</button>
-    <button data-wx="rain" aria-pressed="true">Rain radar</button>
-    <button data-wx="temp" aria-pressed="false">Temperature</button>
-    <button data-wx="hum" aria-pressed="false">Humidity</button>
-    <button data-wx="air" aria-pressed="false">Air</button>
-    <div id="wx-legend" aria-label="Weather scales"></div>
-  </nav>
 
   <div id="timeline" role="group" aria-label="Weather timeline">
     <button id="wx-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg></button>
