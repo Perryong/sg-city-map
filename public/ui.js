@@ -39,6 +39,7 @@ export function showCard(html, closeFn, sel) {
   const prev = onClose; onClose = null; prev?.();
   body.innerHTML = html; card.hidden = false; card.scrollTop = 0; onClose = closeFn || null;
   currentSel = sel?.kind && sel.id != null && String(sel.id) !== "" ? { kind: sel.kind, id: String(sel.id) } : null;
+  copyBtn.hidden = !currentSel;   // only a card the link reopens offers the link
   rendered?.();
   opened?.();
   return ++current;
