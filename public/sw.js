@@ -13,6 +13,7 @@ const SHELL = [
   "/cameras.js",
   "/carparks.js",
   "/data/camera-names.js",
+  "/favourite-stops.js",
   "/follow.js",
   "/geo.js",
   "/near.js",
