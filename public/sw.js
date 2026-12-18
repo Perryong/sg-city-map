@@ -25,6 +25,7 @@ const SHELL = [
   "/taxis.js",
   "/traffic.js",
   "/ui.js",
+  "/weather-observations.js",
   "/weather.js",
   "/icon.svg",
   "/icon-192.png",
