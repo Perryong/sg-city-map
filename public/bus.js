@@ -5,6 +5,7 @@ import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances, 
 import { showCard, updateCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
 import { busLoad, busLoadColor } from "./bus-load.js";
 import { eased } from "./pace.js";
+import { initFavouriteStops } from "./favourite-stops.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
 const OPERATOR = { SBST: "SBS Transit", SMRT: "SMRT", TTS: "Tower Transit", GAS: "Go-Ahead" };
@@ -32,6 +33,7 @@ export async function initBus(map, app, sprites) {
   }).catch(() => {});
   const [services, raw] = await Promise.all(["services.min.json", "stops.min.json"].map((f) => fetch(DATA + f).then((r) => r.json())));
   const stops = Object.fromEntries(Object.entries(raw).map(([code, [lon, lat, name, road]]) => [code, { code, lon, lat, name, road }]));
+  const bindStar = initFavouriteStops(stops);
   let routesP = null;   // 7 MB of route shapes, fetched the first time a route is asked for
   // a failed download is forgotten, so the next service asked for tries again
   const routes = () => (routesP ||= fetch(DATA + "routes.min.geojson").then((r) => r.json()).catch((e) => { routesP = null; throw e; }));
@@ -216,8 +218,14 @@ export async function initBus(map, app, sprites) {
   const when = (a) => { const m = mins(a); return m === "" ? "–" : m === 0 ? "<b>Arr</b>" : `${m} min`; };
   function showStop(code, opts) {
     const s = stops[code]; if (!s) return false;
-    const head = `<h2>${esc(s.name)}</h2><p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>`;
-    let timer = 0, alive = true, id = 0;
+    let timer = 0, alive = true;
+    showCard(`<button id="stop-favourite" type="button" aria-label="Favourite bus stop" title="Favourite bus stop"></button>
+      <h2>${esc(s.name)}</h2><p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>
+      <p id="favourite-note" class="sub" role="status" hidden></p>
+      <div id="stop-arrivals"><p class="sub">Loading arrivals…</p></div>`,
+      () => { alive = false; clearTimeout(timer); clearLive(); }, { kind: "stop", id: String(code) });
+    const arrivals = document.getElementById("stop-arrivals");
+    bindStar(document.getElementById("stop-favourite"), document.getElementById("favourite-note"), s.code);
     async function refresh() {
       try {
         const j = await fetch(ARRIVALS + code).then((r) => r.json());
@@ -230,7 +238,7 @@ export async function initBus(map, app, sprites) {
           <td>${dot}${when(v.next)}</td><td>${when(v.next2)}</td><td>${when(v.next3)}</td>
           <td class="sub">${esc(TYPE[v.next?.type] || "")}${v.next?.feature === "WAB" ? " ♿" : ""}</td></tr>`;
         }).join("");
-        updateCard(id, `${head}${rows ? `<table>${rows}</table><p class="note"><span class="load SEA"></span>seats <span class="load SDA"></span>standing <span class="load LSD"></span>limited · live from LTA DataMall, updated ${new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" })}</p>` : `<p class="sub">No buses due right now.</p>`}`);
+        arrivals.innerHTML = rows ? `<table>${rows}</table><p class="note"><span class="load SEA"></span>seats <span class="load SDA"></span>standing <span class="load LSD"></span>limited · live from LTA DataMall, updated ${new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" })}</p>` : `<p class="sub">No buses due right now.</p>`;
         // where the next bus of each service is now (0,0 when the operator isn't reporting it)
         const all = await routes().catch(() => null);   // the route lines, to put each bus on its road
         if (!alive) return;
@@ -238,10 +246,9 @@ export async function initBus(map, app, sprites) {
         for (const v of svc.filter((v) => v.next?.lat)) { place("s:" + v.no, v.no, code, [v.next.lng, v.next.lat], all, 3000, v.next.load); seen.add("s:" + v.no); }
         for (const k of live.keys()) if (k.startsWith("s:") && !seen.has(k)) live.delete(k);
         drawLive();
-      } catch { if (alive) updateCard(id, `${head}<p class="sub">Arrivals are unavailable right now.</p>`); }
+      } catch { if (alive) arrivals.innerHTML = `<p class="sub">Arrivals are unavailable right now.</p>`; }
       if (alive) timer = setTimeout(refresh, 20000);
     }
-    id = showCard(`${head}<p class="sub">Loading arrivals…</p>`, () => { alive = false; clearTimeout(timer); clearLive(); }, { kind: "stop", id: String(code) });
     refresh();
     if (opts?.place !== false) map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
     return true;
