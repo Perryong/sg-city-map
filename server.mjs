@@ -12,6 +12,7 @@ import carparks from "./api/carparks.js";
 import alerts from "./api/alerts.js";
 import frequencies from "./api/frequencies.js";
 import places from "./api/places.js";
+import weather from "./api/weather.js";
 
 try { process.loadEnvFile(); } catch {}   // .env is optional
 
@@ -29,6 +30,7 @@ http.createServer(async (req, res) => {
   if (path === "/api/alerts") return alerts(req, res);
   if (path === "/api/frequencies") return frequencies(req, res);
   if (path === "/api/places") return places(req, res);
+  if (path === "/api/weather") return weather(req, res);
   const file = normalize(join(ROOT, path.endsWith("/") ? path + "index.html" : path));
   if (!file.startsWith(ROOT + sep)) { res.writeHead(403); return res.end(); }
   try {

@@ -2,16 +2,20 @@
 // shares one copy instead of each browser spending data.gov.sg's per-client rate limit.
 const API = "https://api-open.data.gov.sg/v2/real-time/api/";
 const ALLOWED = /^(wind-speed|wind-direction|air-temperature|relative-humidity|psi|pm25|uv|weather-radar-images\/70km)(\?[\w=&%:.\-]*)?$/;
+const LIGHTNING = "weather?api=lightning";
 
 export default async function handler(req, res) {
   const path = new URL(req.url, "http://x").searchParams.get("path") || "";
   res.setHeader("Content-Type", "application/json");
-  if (!ALLOWED.test(path)) { res.statusCode = 400; return res.end('{"error":"unknown path"}'); }
+  if (path !== LIGHTNING && path !== "two-hr-forecast" && !ALLOWED.test(path)) {
+    res.statusCode = 400; return res.end('{"error":"unknown path"}');
+  }
   try {
     const r = await fetch(API + path, { signal: AbortSignal.timeout(15000) });
     res.statusCode = r.status;
-    // a past moment's readings never change; the latest ones change every minute
-    res.setHeader("Cache-Control", !r.ok ? "no-store" : /[?&]date=/.test(path) ? "public, s-maxage=300" : "public, s-maxage=60, stale-while-revalidate=30");
+    const cache = path === LIGHTNING ? "public, s-maxage=25"
+      : /[?&]date=/.test(path) ? "public, s-maxage=300" : "public, s-maxage=60, stale-while-revalidate=30";
+    res.setHeader("Cache-Control", r.ok ? cache : "no-store");
     res.end(await r.text());
   } catch {
     res.statusCode = 502;
