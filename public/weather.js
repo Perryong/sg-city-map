@@ -2,8 +2,9 @@
 // humidity from its ~17 weather stations every minute. Each is a layer on the map, switched by the pills on the left;
 // the timeline steps back through the last 3 hours. Air is the latest regional PSI and the UV index. The timeline leaves it alone.
 import { idw, ramp, airReading, psiBand, rainStreak } from "./geo.js";
-import { showCard, esc } from "./ui.js";
+import { showCard, updateCard, esc } from "./ui.js";
 import { eased, onActivity } from "./pace.js";
+import { currentForecast, FLASH_MS, mergeLightning, nearestForecast } from "./weather-observations.js";
 
 const API = "/api/weather?path=";   // a cached proxy of data.gov.sg's real-time API
 const STEP = 15 * 60000, STEPS = 12;                       // the timeline: every 15 min back to 3 h ago, then now
@@ -23,6 +24,10 @@ const AIR_COLOR = {
   Good: "#1a9b4b", Moderate: "#e8a317", Unhealthy: "#f68b2c", "Very unhealthy": "#d42e12", Hazardous: "#a50f4f",
 };
 const RAIN = ["#00c8e0", "#00e070", "#30c020", "#e8e800", "#ff9a00", "#ff2a00", "#c00060"];   // the radar's light → heavy
+const LIGHTNING_LABEL = "NEA lightning observations";
+const LIGHTNING_TIMING = "Updated every 2 min, typically delayed by a few minutes.";
+const LIGHTNING_POLL_MS = 25_000;
+const FORECAST_REFRESH_MS = 5 * 60_000;
 const hex = (rgb) => "#" + rgb.map((c) => c.toString(16).padStart(2, "0")).join("");
 const sgtTime = (t) => new Date(t).toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "numeric", minute: "2-digit" });
 const sgtISO = (t) => new Date(t + 8 * 3.6e6).toISOString().slice(0, 19);   // the API's ?date= is Singapore time
@@ -34,6 +39,11 @@ const sgtISO = (t) => new Date(t + 8 * 3.6e6).toISOString().slice(0, 19);   // t
 let tokens = 3, refilled = Date.now();
 let turn = Promise.resolve();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function readWeather(path, options) {
+  const r = await fetch(API + encodeURIComponent(path), options);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return (await r.json()).data;
+}
 function get(path, wanted = () => true) {
   const go = turn.then(async () => {
     for (let attempt = 0; ; attempt++) {
@@ -42,9 +52,7 @@ function get(path, wanted = () => true) {
       if (!wanted()) throw new Error("no longer wanted");
       tokens -= 1;
       try {
-        const r = await fetch(API + encodeURIComponent(path));
-        if (!r.ok) throw new Error(`${path}: ${r.status}`);
-        return (await r.json()).data;
+        return await readWeather(path);
       } catch (e) {
         if (attempt === 2) throw e;
         tokens = 0; await sleep(3000);
@@ -198,12 +206,13 @@ export function initWeather(map, app) {
   };
   const flow = Object.assign(document.createElement("canvas"), { className: "wx-flow" });
   const streaks = Object.assign(document.createElement("canvas"), { className: "wx-flow wx-streaks" });
+  const lightning = Object.assign(document.createElement("canvas"), { className: "wx-flow", ariaHidden: "true" });
   map.getCanvasContainer().after(flow);
-  flow.after(streaks);
-  const fctx = flow.getContext("2d"), sctx = streaks.getContext("2d"), dpr = devicePixelRatio || 1;
+  flow.after(streaks, lightning);
+  const fctx = flow.getContext("2d"), sctx = streaks.getContext("2d"), lctx = lightning.getContext("2d"), dpr = devicePixelRatio || 1;
   const fit = () => {
     const c = map.getCanvas(), w = c.clientWidth * dpr, h = c.clientHeight * dpr;
-    for (const [cv, ctx] of [[flow, fctx], [streaks, sctx]]) { cv.width = w; cv.height = h; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    for (const [cv, ctx] of [[flow, fctx], [streaks, sctx], [lightning, lctx]]) { cv.width = w; cv.height = h; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
   };
   fit(); map.on("resize", fit);
   const wipe = () => fctx.clearRect(0, 0, flow.width, flow.height);
@@ -372,6 +381,7 @@ export function initWeather(map, app) {
       if (gen !== motionGen) return;
       if (mq.matches || document.hidden) stopRain();
       else startRain();
+      renderLightning();
       armMotion();
     }, { once: true });
   }
@@ -382,6 +392,9 @@ export function initWeather(map, app) {
 
   // ---- the pills, legends and timeline ----
   const pills = [...document.querySelectorAll("#wx [data-wx]")], legend = document.getElementById("wx-legend");
+  const rainPill = pills.find((p) => p.dataset.wx === "rain");
+  rainPill.textContent = "Rain & lightning";
+  rainPill.title = `${LIGHTNING_LABEL} in the live view. ${LIGHTNING_TIMING}`;
   const timeline = document.getElementById("timeline"), slider = document.getElementById("wx-time"), when = document.getElementById("wx-when"), play = document.getElementById("wx-play");
   const scaleHTML = (title, colours, lo, hi) => `<div class="scale"><b>${title}</b><span class="ramp" style="background:linear-gradient(to right,${colours.join(",")})"></span><span class="ends"><span>${lo}</span><span>${hi}</span></span></div>`;
   let airUv = null, airTimer = null, airGen = 0;
@@ -396,7 +409,8 @@ export function initWeather(map, app) {
   function paintLegend() {
     const s = (k, t) => scaleHTML(t, SCALE[k].stops.map(([, c]) => c), `${SCALE[k].stops[0][0]}`, `${SCALE[k].stops.at(-1)[0]} ${SCALE[k].unit}`);
     const uv = on.air && airUv != null ? `<div>UV ${airUv}</div>` : "";
-    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "") + uv;
+    const strikes = on.rain && at === STEPS ? `<div><span aria-hidden="true" style="color:#a86400">●</span> <b>${LIGHTNING_LABEL}</b><br>${LIGHTNING_TIMING}</div>` : "";
+    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + strikes + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "") + uv;
     legend.hidden = !legend.innerHTML;
   }
   function applyPills() {
@@ -408,6 +422,7 @@ export function initWeather(map, app) {
     app.night?.apply();
     drawField();
     if (on.rain) startRain(); else stopRain();
+    syncLightning();
   }
   async function refreshAir() {
     const gen = ++airGen;
@@ -450,8 +465,79 @@ export function initWeather(map, app) {
   const pending = new Map(), done = new Map();   // moment ("now" or its time) -> readings on their way / in hand
   const momentAt = (i) => (i === STEPS ? null : Math.floor(Date.now() / STEP) * STEP - (STEPS - i) * STEP);
   let at = STEPS;
+
+  const glow = Object.assign(document.createElement("canvas"), { width: 32, height: 32 });
+  const glowCtx = glow.getContext("2d");
+  const halo = glowCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  halo.addColorStop(0, "#fffdeb");
+  halo.addColorStop(0.19, "#fff4a4");
+  halo.addColorStop(0.32, "#ffb200");
+  halo.addColorStop(1, "rgba(255, 178, 0, 0)");
+  glowCtx.fillStyle = halo;
+  glowCtx.fillRect(0, 0, 32, 32);
+  let observations = new Map(), lightningPoll = null, lightningLoading = false;
+  let lightningFrame = 0, lightningExpiry = null;
+  function renderLightning() {
+    cancelAnimationFrame(lightningFrame);
+    clearTimeout(lightningExpiry);
+    const now = Date.now();
+    const flashes = lightningPoll === null ? [] : [...observations.values()].filter((s) => now - s.receivedAt < FLASH_MS);
+    function draw() {
+      lightningFrame = 0;
+      lightningExpiry = null;
+      const now = Date.now();
+      let nextExpiry = Infinity;
+      lctx.clearRect(0, 0, lightning.width, lightning.height);
+      for (const strike of flashes) {
+        const expires = strike.receivedAt + FLASH_MS;
+        if (expires <= now) continue;
+        nextExpiry = Math.min(nextExpiry, expires);
+        const p = map.project(strike.point);
+        lctx.globalAlpha = still.matches ? 1 : (expires - now) / FLASH_MS;
+        lctx.drawImage(glow, p.x - 16, p.y - 16);
+      }
+      lctx.globalAlpha = 1;
+      if (nextExpiry === Infinity) return;
+      if (still.matches) lightningExpiry = setTimeout(draw, nextExpiry - now);
+      else lightningFrame = requestAnimationFrame(draw);
+    }
+    draw();
+  }
+  async function refreshLightning() {
+    if (lightningLoading) return;
+    lightningLoading = true;
+    try {
+      const data = await readWeather("weather?api=lightning", { signal: AbortSignal.timeout(10_000) });
+      if (lightningPoll === null) return;
+      observations = mergeLightning(observations, data, Date.now());
+      renderLightning();
+    } catch {
+      return;
+    } finally {
+      lightningLoading = false;
+    }
+  }
+  function syncLightning() {
+    const enabled = on.rain && at === STEPS && !document.hidden;
+    if (enabled === (lightningPoll !== null)) return;
+    if (enabled) {
+      lightningPoll = setInterval(refreshLightning, LIGHTNING_POLL_MS);
+      refreshLightning();
+    } else {
+      clearInterval(lightningPoll);
+      lightningPoll = null;
+    }
+    renderLightning();
+  }
+  document.addEventListener("visibilitychange", syncLightning);
+  const repositionLightning = () => { if (lightningExpiry !== null) renderLightning(); };
+  map.on("move", repositionLightning);
+  map.on("resize", repositionLightning);
+
   function show(i) {
+    const liveChanged = (at === STEPS) !== (i === STEPS);
     at = i; slider.value = i;
+    if (liveChanged) { syncLightning(); paintLegend(); }
     app.night?.apply();
     const t = momentAt(i), key = t ?? "now", still = () => at === i, label = t ? sgtTime(t) : "Now";
     when.textContent = label;
@@ -491,21 +577,51 @@ export function initWeather(map, app) {
     }
     if (playing === run) stop();
   });
-  setInterval(() => { if (at === STEPS && !playing) show(STEPS); }, 60000);
+  let forecastIssue = null, forecastRequestedAt = -Infinity, stationCard = null;
+  async function refreshForecast() {
+    if (document.hidden || Date.now() - forecastRequestedAt < FORECAST_REFRESH_MS) return;
+    forecastRequestedAt = Date.now();
+    try {
+      const issue = currentForecast(await get("two-hr-forecast"), Date.now());
+      if (issue) forecastIssue = issue;
+    } catch {
+      forecastRequestedAt = Date.now() - FORECAST_REFRESH_MS + 60_000;
+    }
+    updateStationForecast();
+  }
+  function updateStationForecast() {
+    if (stationCard) updateCard(stationCard.id, stationHTML(stationCard));
+  }
+  setInterval(() => {
+    if (at === STEPS && !playing) show(STEPS);
+    if (stationCard && forecastIssue?.until <= Date.now()) {
+      forecastIssue = null;
+      updateStationForecast();
+    }
+    refreshForecast();
+  }, 60_000);
+  document.addEventListener("visibilitychange", refreshForecast);
 
-  applyPills();
-  show(STEPS);
-
-  // a station's card: what it read at the moment shown
   function showStation(f) {
     const s = shown?.stations.find((x) => x.id === f.properties.id); if (!s) return;
+    const snapshot = { s, time: shown.at, historical: shownKey !== "now" };
+    const id = showCard(stationHTML(snapshot), () => { stationCard = null; });
+    stationCard = { ...snapshot, id };
+    refreshForecast();
+  }
+  function stationHTML({ s, time, historical }) {
     const row = (label, v) => (v == null ? "" : `<tr><td>${label}</td><td><b>${v}</b></td></tr>`);
     const compass = (d) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(d / 45) % 8];
-    showCard(`<h2>${esc(s.name)}</h2><p class="sub">NEA weather station ${esc(s.id)} · ${sgtTime(shown.at)}</p><table>
+    const forecast = nearestForecast(forecastIssue, [s.lon, s.lat], Date.now());
+    const outlook = forecast ? `<p class="sub">NEA 2-hour forecast · ${esc(forecast.name)} · Valid ${sgtTime(forecast.from)} to ${sgtTime(forecast.until)} SGT</p><p><b>${esc(forecast.text)}</b></p>` : "";
+    return `<h2>${esc(s.name)}</h2><p class="sub">NEA weather station ${esc(s.id)} · ${historical ? "Historical readings" : "Readings"} at ${sgtTime(time)} SGT</p><table>
       ${row("Wind", s.wind != null ? `${s.wind.toFixed(1)} m/s${s.dir != null ? ` from the ${compass(s.dir)} (${s.dir}°)` : ""}` : null)}
       ${row("Temperature", s.temp != null ? `${s.temp} °C` : null)}${row("Humidity", s.hum != null ? `${Math.round(s.hum)}%` : null)}</table>
-      <p class="note">Readings from NEA via data.gov.sg. The colour fields between stations are estimates, blended from the nearest stations.</p>`);
+      ${outlook}<p class="note">Readings from NEA via data.gov.sg. The colour fields between stations are estimates, blended from the nearest stations.</p>`;
   }
+  applyPills();
+  show(STEPS);
+  refreshForecast();
   function showAir(f) {
     const p = f.properties;
     const row = (label, v) => (v == null || v === "" ? "" : `<tr><td>${label}</td><td><b>${esc(String(v))}</b></td></tr>`);
