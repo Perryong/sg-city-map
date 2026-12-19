@@ -15,16 +15,14 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 </head>
 <body>
-  <div id="map"></div>
-
   <div id="top">
   <header class="bar">
-    <strong class="brand" aria-label="Small SG">Small SG</strong>
-    <form id="search" autocomplete="off">
-      <input id="q" list="suggest" placeholder="Station, bus, stop or place" aria-label="Search" autocomplete="off">
-      <datalist id="suggest"></datalist>
+    <h1 class="brand">Small SG</h1>
+    <form id="search" role="search" autocomplete="off">
+      <input id="q" placeholder="Station, bus, stop or place" aria-label="Search" autocomplete="off">
       <ul id="hits" hidden></ul>
     </form>
+    <button type="button" id="nearby-btn">Nearby</button>
     <button type="button" id="layers-btn" aria-expanded="false" aria-controls="layer-panel">Layers</button>
     <div id="layer-panel">
     <div class="toggles" role="group" aria-label="Map layers">
@@ -55,6 +53,8 @@
   <nav id="favourite-stops" aria-label="Favourite bus stops" hidden></nav>
   </div>
 
+  <main>
+  <div id="map"></div>
   <details id="lines"><summary>Rail lines</summary><section id="legend" aria-label="Rail lines"></section></details>
 
   <div id="timeline" role="group" aria-label="Weather timeline">
@@ -64,10 +64,11 @@
     <span class="sub">3 h ago to now</span>
   </div>
 
-  <aside id="card" hidden>
-    <button class="x" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  <section id="card" aria-labelledby="card-heading" hidden>
+    <button class="x" aria-label="Close card"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
     <div class="body"></div>
-  </aside>
+  </section>
+  </main>
 
   <footer class="status">
     <span id="clock"></span>

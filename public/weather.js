@@ -605,7 +605,7 @@ export function initWeather(map, app) {
   function showStation(f) {
     const s = shown?.stations.find((x) => x.id === f.properties.id); if (!s) return;
     const snapshot = { s, time: shown.at, historical: shownKey !== "now" };
-    const id = showCard(stationHTML(snapshot), () => { stationCard = null; });
+    const id = showCard(`<h2>${esc(s.name)}</h2><div class="card-details">${stationHTML(snapshot)}</div>`, () => { stationCard = null; });
     stationCard = { ...snapshot, id };
     refreshForecast();
   }
@@ -614,7 +614,7 @@ export function initWeather(map, app) {
     const compass = (d) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(d / 45) % 8];
     const forecast = nearestForecast(forecastIssue, [s.lon, s.lat], Date.now());
     const outlook = forecast ? `<p class="sub">NEA 2-hour forecast · ${esc(forecast.name)} · Valid ${sgtTime(forecast.from)} to ${sgtTime(forecast.until)} SGT</p><p><b>${esc(forecast.text)}</b></p>` : "";
-    return `<h2>${esc(s.name)}</h2><p class="sub">NEA weather station ${esc(s.id)} · ${historical ? "Historical readings" : "Readings"} at ${sgtTime(time)} SGT</p><table>
+    return `<p class="sub">NEA weather station ${esc(s.id)} · ${historical ? "Historical readings" : "Readings"} at ${sgtTime(time)} SGT</p><table>
       ${row("Wind", s.wind != null ? `${s.wind.toFixed(1)} m/s${s.dir != null ? ` from the ${compass(s.dir)} (${s.dir}°)` : ""}` : null)}
       ${row("Temperature", s.temp != null ? `${s.temp} °C` : null)}${row("Humidity", s.hum != null ? `${Math.round(s.hum)}%` : null)}</table>
       ${outlook}<p class="note">Readings from NEA via data.gov.sg. The colour fields between stations are estimates, blended from the nearest stations.</p>`;

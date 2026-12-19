@@ -92,18 +92,20 @@ export function initPlanes(map, app) {
       <tr><td>Heading</td><td>${a.trk != null ? Math.round(a.trk) + "°" : "–"}</td></tr>
       <tr><td>Aircraft</td><td>${esc(a.t || "?")} · ${esc(a.r || a.h)}</td></tr></table>`; };
     const head = `<h2>${esc(a.f || a.r || a.h)}</h2>${followButton("plane", String(h))}`;
-    const id = showCard(`${head}${facts()}<p class="sub">Looking up the flight…</p>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); }, { kind: "plane", id: String(h) });
+    const id = showCard(`${head}<div class="card-details">${facts()}<p class="sub">Looking up the flight…</p></div>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); }, { kind: "plane", id: String(h) });
     const get = (u) => fetch(u).then((r) => r.json()).then((j) => (typeof j.response === "object" ? j.response : null)).catch(() => null);
     const [fr, ac] = await Promise.all([a.f ? get(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(a.f)}`) : null, get(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(a.h)}`)]);
     if (selected !== h) return;
     const f = fr?.flightroute, craft = ac?.aircraft;
     if (f?.origin && f?.destination) { route = { o: [f.origin.longitude, f.origin.latitude], d: [f.destination.longitude, f.destination.latitude] }; drawRoute(); }
-    updateCard(id, `${head}<p class="sub">${esc(f?.airline?.name || craft?.registered_owner || "")}</p>
+    updateCard(id, `<p class="sub">${esc(f?.airline?.name || craft?.registered_owner || "")}</p>
       ${f ? `<h3>Route</h3><table><tr><td>From</td><td>${airport(f.origin)}</td></tr><tr><td>To</td><td>${airport(f.destination)}</td></tr></table>` : `<p class="sub">Route unknown for this callsign.</p>`}
       <h3>Now</h3>${facts()}${craft ? `<p class="sub">${esc(craft.manufacturer)} ${esc(craft.type)}</p>` : ""}
       <p class="note">Position: live ADS-B (adsb.lol / adsb.fi). Route: adsbdb, by callsign; the line is the great-circle path, not the filed flight plan.</p>`);
   }
-  app.onClick("plane", (feat) => showPlane(feat.properties.h));
+  app.onClick("plane", (feat) => showPlane(feat.properties.h), {
+    group: "Planes", key: (p) => p.h, label: (p) => `Flight ${p.f}`,
+  });
   const where = (id) => { const p = planes.get(String(id)); return p ? now(p) : null; };
   return { count: () => planes.size, where, show: showPlane, ready };
 }

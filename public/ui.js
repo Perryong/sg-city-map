@@ -1,13 +1,9 @@
 // The info card: one at a time; whoever opened it gets told when it closes. showCard returns the card's id, and
 // updateCard/isOpen take it, so a slow request for a card that has since been replaced changes nothing.
 const card = document.getElementById("card"), body = card.querySelector(".body");
-let onClose = null, current = 0, currentSel = null;
+let onClose = null, current = 0, currentSel = null, opener = null;
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-let rendered = null;
-// showCard and updateCard call this after the card HTML is in the document
-export function onCardRender(fn) { rendered = fn; }
 
 let opened = null;
 // showCard and hideCard call this once the card is shown or closed, so the address can record what is open
@@ -32,26 +28,48 @@ copyBtn.addEventListener("click", async () => {
 });
 
 export function followButton(kind, id) {
-  return `<button type="button" class="follow" data-follow-kind="${esc(kind)}" data-follow-id="${esc(id)}" aria-pressed="false">Follow</button>`;
+  return `<button type="button" class="follow" data-follow-kind="${esc(kind)}" data-follow-id="${esc(id)}" aria-label="Follow" aria-pressed="false">Follow</button>`;
 }
 
 export function showCard(html, closeFn, sel) {
+  const focused = document.activeElement;
+  if (card.hidden || !card.contains(focused)) opener = focused;
   const prev = onClose; onClose = null; prev?.();
   body.innerHTML = html; card.hidden = false; card.scrollTop = 0; onClose = closeFn || null;
   currentSel = sel?.kind && sel.id != null && String(sel.id) !== "" ? { kind: sel.kind, id: String(sel.id) } : null;
   copyBtn.hidden = !currentSel;   // only a card the link reopens offers the link
-  rendered?.();
-  opened?.();
+  const heading = body.querySelector("h2");
+  heading.id = "card-heading";
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  opened?.(true);
   return ++current;
 }
 export const isOpen = (id) => id === current && !card.hidden;
-// refresh an open card in place; ignored when that card is no longer the one showing
-export const updateCard = (id, html) => { if (isOpen(id)) { body.innerHTML = html; rendered?.(); } };
+export function refreshCardContent(container, html) {
+  const active = document.activeElement;
+  const hadFocus = container.contains(active);
+  const key = active?.dataset.focusKey;
+  container.innerHTML = html;
+  if (!hadFocus) return;
+  const next = key && container.querySelector(`[data-focus-key="${CSS.escape(key)}"]`);
+  (next || document.getElementById("card-heading")).focus({ preventScroll: !!next });
+}
+export function updateCard(id, html) {
+  if (isOpen(id)) refreshCardContent(body.querySelector(".card-details"), html);
+}
 export function hideCard() {
-  card.hidden = true; current++; const f = onClose; onClose = null; currentSel = null; f?.(); opened?.();
+  if (card.hidden) return false;
+  const restoreFocus = card.contains(document.activeElement);
+  card.hidden = true; current++; const f = onClose; onClose = null; currentSel = null; f?.(); opened?.(false);
+  if (restoreFocus) {
+    if (opener?.getClientRects().length && opener !== document.body) opener.focus({ preventScroll: true });
+    else document.querySelector(".maplibregl-canvas")?.focus({ preventScroll: true });
+  }
+  opener = null;
+  return true;
 }
 card.querySelector(".x").addEventListener("click", hideCard);
-addEventListener("keydown", (e) => { if (e.key === "Escape") hideCard(); });
 
 // room to leave round a fitted view for the card: beside it on wide screens, above it on phones (it sits at the bottom)
 export const fitPadding = () => (innerWidth <= 640

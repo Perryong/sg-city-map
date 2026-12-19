@@ -66,7 +66,7 @@ export async function initRail(map, app, sprites) {
     trainList = running(now) ? paths.flatMap((p) => trainDistances(p.m.length, p.loop, p.run.speed, p.run.headway, t + p.i * 97).map((tr) => ({ p, ...tr }))) : [];
     trainCount = trainList.length;
     map.getSource("trains").setData(fc(trainList.map(({ p, d, dir }, k) => {
-      const here = along(p.m, d), properties = { k: String(k), colour: p.colour };
+      const here = along(p.m, d), properties = { k: String(k), line: p.line, colour: p.colour };
       if (p.sprite) {   // face the train along its track as the track runs on screen
         const a = map.project(along(p.m, d - 10 * dir)), b = map.project(along(p.m, d + 10 * dir));
         const { frame, rot } = screenSprite(b.x - a.x, b.y - a.y);
@@ -79,7 +79,7 @@ export async function initRail(map, app, sprites) {
 
   // ---- cards ----
   // buttons, so a line card opens from here too (the legend is hidden on phones)
-  const chips = (ids) => ids.map((id) => `<button class="chip" data-line="${esc(id)}" style="background:${LINE[id].colour}">${esc(LINE[id].name)}</button>`).join("");
+  const chips = (ids) => ids.map((id) => `<button class="chip" data-line="${esc(id)}" style="--rail-colour:${LINE[id].colour}">${esc(LINE[id].name)}</button>`).join("");
   function showStation(s, opts) {
     const near = app.bus?.nearby([s.lon, s.lat], 300) || [];
     showCard(`<h2>${esc(s.name)}</h2><p class="sub">${esc(s.codes.join(" · ") || "Station")}</p>${chips(s.lines)}
@@ -92,7 +92,7 @@ export async function initRail(map, app, sprites) {
     // stations in track order along each drawn path (a branch or loop gets its own list)
     const section = (p) => mine.map((s) => ({ s, ...project(p.m, [s.lon, s.lat]) })).filter((x) => x.off < 150).sort((a, b) => a.along - b.along);
     const km = ps.reduce((a, p) => a + p.m.length, 0) / 1000;
-    showCard(`<h2><span class="chip" style="background:${L.colour}">${esc(id)}</span> ${esc(L.name)}</h2>
+    showCard(`<h2><span class="chip" style="--rail-colour:${L.colour}">${esc(id)}</span> ${esc(L.name)}</h2>
       <p class="sub">${mine.length} stations · ${km.toFixed(1)} km of track drawn · trains every ~${Math.round(RUN[main.kind].headway / 60)} min (simulated)</p>
       ${ps.map((p) => `${ps.length > 1 ? `<h3>${esc(p.name)}</h3>` : ""}<ol>${section(p).map(({ s }) => `<li><button class="link" data-station="${s.i}">${esc(s.name)}</button> <span class="sub">${esc(s.codes.join(" "))}</span></li>`).join("")}</ol>`).join("")}`,
       () => paths.forEach((p) => map.setFeatureState({ source: "rail", id: p.i + 1 }, { dim: false })));
@@ -103,15 +103,17 @@ export async function initRail(map, app, sprites) {
   function showTrain(k) {
     const tr = trainList[k]; if (!tr) return;
     const { p, dir } = tr, to = p.loop ? (p.name.includes("↺") ? "anticlockwise loop" : "loop") : dir > 0 ? p.ends[1] : p.ends[0];
-    showCard(`<h2><span class="chip" style="background:${p.colour}">${esc(p.line)}</span> ${esc(LINE[p.line].name)} train</h2>
+    showCard(`<h2><span class="chip" style="--rail-colour:${p.colour}">${esc(p.line)}</span> ${esc(LINE[p.line].name)} train</h2>
       <p class="sub">Towards ${esc(to || "the end of the line")}</p>
       ${followButton("train", String(k))}
       <p class="note">Simulated: Singapore publishes no live train positions, so trains run evenly spaced at a typical headway (${Math.round(RUN[p.kind].headway / 60)} min) and speed. For live service status see the operator's alerts.</p>`);
   }
 
-  app.onClick("rail-train-3d", (f) => showTrain(f.properties.k));
-  app.onClick("rail-train", (f) => showTrain(f.properties.k));
-  app.onClick("rail-station", (f) => showStation(stations[f.properties.i]));
+  const trainEntry = { group: "Trains", key: (p) => p.k, label: (p) => `${LINE[p.line].name} train` };
+  for (const layer of ["rail-train-3d", "rail-train"]) app.onClick(layer, (f) => showTrain(f.properties.k), trainEntry);
+  app.onClick("rail-station", (f) => showStation(stations[f.properties.i]), {
+    group: "Stations", key: (p) => p.i, label: (p) => p.name,
+  });
 
   // legend: every line, click to see its stations
   document.getElementById("legend").innerHTML = data.lines.map((l) => `<button data-line="${l.id}"><span class="swatch" style="background:${l.colour}"></span>${esc(l.name)}</button>`).join("");
