@@ -1,6 +1,7 @@
 // Live speed bands and incidents from LTA DataMall, via /api/traffic. Speed lines are not clickable, so a click
 // lands on whatever is underneath. A failed refresh keeps the last lines and dots.
 import { showCard, esc } from "./ui.js";
+import { initErp } from "./erp.js";
 
 const empty = () => ({ type: "FeatureCollection", features: [] });
 
@@ -29,11 +30,11 @@ export function initTraffic(map, app) {
       "circle-stroke-width": 1.5,
     },
   });
-  app.groups.traffic = ["traffic-speed", "traffic-incident"];
   app.onClick("traffic-incident", (f) => {
     const p = f.properties;
     showCard(`<h2>${esc(p.type)}</h2><p>${esc(p.message)}</p><p class="note">Traffic: LTA DataMall</p>`);
   });
+  app.groups.traffic = ["traffic-speed", "traffic-incident", ...initErp(map, app)];
 
   let incidents = null, failed = false; // null until a fetch has been drawn; a later failure leaves the count
   async function poll() {

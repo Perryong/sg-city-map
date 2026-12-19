@@ -551,6 +551,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Traffic cameras</b>: LTA via data.gov.sg (Singapore Open Data Licence), a new photo about every minute.</li>
     <li><b>Free taxis</b>: data.gov.sg (Singapore Open Data Licence), updated about every minute.</li>
     <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li>
+    <li><b>ERP gantries</b> and passenger-car rates from <a href="https://datamall.lta.gov.sg/content/datamall/en/static-data.html">LTA DataMall</a>, accessed 19 Dec 2026 under the <a href="https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html">Singapore Open Data Licence</a>. Gantry rates cover 23 Nov to 31 Dec 2026.</li>
     <li><b>Train service alerts</b>: LTA DataMall, about every 90 seconds. The key stays on the server.</li>
     <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li>
     <li><b>EV charging</b> shows locations and availability reported by LTA DataMall’s EV Charging Points Batch, refreshed about every five minutes under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>.</li>

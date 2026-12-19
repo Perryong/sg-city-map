@@ -8,6 +8,7 @@ import { extname, join, normalize, sep } from "node:path";
 import planes from "./api/planes.js";
 import arrivals from "./api/arrivals.js";
 import traffic from "./api/traffic.js";
+import erp from "./api/erp.js";
 import carparks from "./api/carparks.js";
 import alerts from "./api/alerts.js";
 import frequencies from "./api/frequencies.js";
@@ -27,6 +28,7 @@ http.createServer(async (req, res) => {
   if (path === "/api/planes") return planes(req, res);
   if (path === "/api/arrivals") return arrivals(req, res);
   if (path === "/api/traffic") return traffic(req, res);
+  if (path === "/api/erp") return erp(req, res);
   if (path === "/api/carparks") return carparks(req, res);
   if (path === "/api/alerts") return alerts(req, res);
   if (path === "/api/frequencies") return frequencies(req, res);
