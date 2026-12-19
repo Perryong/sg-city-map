@@ -11,7 +11,7 @@ const TIME = new Intl.DateTimeFormat("en-SG", {
 });
 const licence = '<a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>';
 
-function stationCard(station, fresh, heading) {
+function stationCard(station, fresh, showName) {
   const operators = station.operators.map(({ name, chargers, available, unknown, plugs }) => {
     const availability = !fresh || unknown === chargers ? "Availability unknown"
       : unknown ? `${available} available · ${unknown} unknown`
@@ -21,7 +21,7 @@ function stationCard(station, fresh, heading) {
     return `<p><b>${esc(name || "Operator unknown")}</b><br>${chargers} ${chargers === 1 ? "charger" : "chargers"} · ${availability}<br>
       <span class="sub">${esc(plugDetails.join(" · ") || "Plug types and power unknown")}</span></p>`;
   }).join("");
-  return `<${heading}>${esc(station.name || "EV charging station")}</${heading}>${station.address ? `<p class="sub">${esc(station.address)}</p>` : ""}${operators}`;
+  return `${showName ? `<h3>${esc(station.name || "EV charging station")}</h3>` : ""}${station.address ? `<p class="sub">${esc(station.address)}</p>` : ""}${operators}`;
 }
 
 export function initEvCharging(map, app) {
@@ -54,14 +54,15 @@ export function initEvCharging(map, app) {
   const fresh = () => !failed && Math.abs(Date.now() - updatedAt) <= FRESH_MS;
   function card(location) {
     const many = location.stations.length > 1;
-    return `${many ? "<h2>EV charging stations</h2>" : ""}${location.stations.map((s) => stationCard(s, fresh(), many ? "h3" : "h2")).join("")}
+    return `${location.stations.map((s) => stationCard(s, fresh(), many)).join("")}
       <p class="note">LTA DataMall · ${esc(TIME.format(updatedAt))} SGT · ${licence}</p>`;
   }
 
   app.onClick(PIN, (feature) => {
     const location = places.get(feature.properties.id);
     if (!location) return;
-    cardId = showCard(card(location));
+    const title = location.stations.length > 1 ? "EV charging stations" : location.stations[0].name || "EV charging station";
+    cardId = showCard(`<h2>${esc(title)}</h2><div class="card-details">${card(location)}</div>`);
     selected = location.id;
   });
   app.onClick(CLUSTER, async (feature) => {

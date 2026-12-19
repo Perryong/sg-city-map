@@ -2,7 +2,7 @@
 // and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
 import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances, frequencyBand } from "./geo.js";
-import { showCard, updateCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
+import { showCard, updateCard, refreshCardContent, isOpen, esc, fitPadding, followButton } from "./ui.js";
 import { busLoad, busLoadColor } from "./bus-load.js";
 import { eased } from "./pace.js";
 import { initFavouriteStops } from "./favourite-stops.js";
@@ -215,12 +215,13 @@ export async function initBus(map, app, sprites) {
 
   // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
   const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
-  const when = (a) => { const m = mins(a); return m === "" ? "–" : m === 0 ? "<b>Arr</b>" : `${m} min`; };
+  const when = (a) => { const m = mins(a); return m === "" ? "–" : m === 0 ? "<b>Arriving</b>" : `${m} min`; };
   function showStop(code, opts) {
     const s = stops[code]; if (!s) return false;
     let timer = 0, alive = true;
-    showCard(`<button id="stop-favourite" type="button" aria-label="Favourite bus stop" title="Favourite bus stop"></button>
-      <h2>${esc(s.name)}</h2><p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>
+    showCard(`<h2>${esc(s.name)}</h2>
+      <button id="stop-favourite" type="button" aria-label="Favourite bus stop" title="Favourite bus stop"></button>
+      <p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>
       <p id="favourite-note" class="sub" role="status" hidden></p>
       <div id="stop-arrivals"><p class="sub">Loading arrivals…</p></div>`,
       () => { alive = false; clearTimeout(timer); clearLive(); }, { kind: "stop", id: String(code) });
@@ -233,12 +234,14 @@ export async function initBus(map, app, sprites) {
         const svc = (j.services || []).sort((a, b) => a.no.localeCompare(b.no, "en", { numeric: true }));
         const rows = svc.map((v) => {
           const label = busLoad(v.next?.load).label;
-          const dot = v.next?.load ? `<span class="load${label ? " " + v.next.load : ""}" title="${esc(label)}"></span>` : "";
-          return `<tr><td class="svc"><button class="link" data-service="${esc(v.no)}" title="${esc(OPERATOR[v.operator] || v.operator)}">${esc(v.no)}</button></td>
-          <td>${dot}${when(v.next)}</td><td>${when(v.next2)}</td><td>${when(v.next3)}</td>
-          <td class="sub">${esc(TYPE[v.next?.type] || "")}${v.next?.feature === "WAB" ? " ♿" : ""}</td></tr>`;
+          const load = label ? `<small class="arrival-load"><span class="load ${v.next.load}" aria-hidden="true"></span>${esc(label)}</small>` : "";
+          return `<tr><th scope="row" class="svc"><button class="link" data-service="${esc(v.no)}" data-focus-key="${esc(v.no)}" title="${esc(OPERATOR[v.operator] || v.operator)}">${esc(v.no)}</button></th>
+          <td>${when(v.next)}${load}</td><td>${when(v.next2)}</td><td>${when(v.next3)}</td>
+          <td class="sub">${esc(TYPE[v.next?.type] || "")}${v.next?.feature === "WAB" ? ' <span role="img" aria-label="Wheelchair accessible">♿</span>' : ""}</td></tr>`;
         }).join("");
-        arrivals.innerHTML = rows ? `<table>${rows}</table><p class="note"><span class="load SEA"></span>seats <span class="load SDA"></span>standing <span class="load LSD"></span>limited · live from LTA DataMall, updated ${new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" })}</p>` : `<p class="sub">No buses due right now.</p>`;
+        refreshCardContent(arrivals, rows ? `<table><caption>Bus arrivals</caption>
+          <thead><tr><th scope="col">Bus</th><th scope="col">Next</th><th scope="col">2nd</th><th scope="col">3rd</th><th scope="col">Type</th></tr></thead>
+          <tbody>${rows}</tbody></table><p class="note">Live from LTA DataMall, updated ${new Date().toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit" })}</p>` : `<p class="sub">No buses due right now.</p>`);
         // where the next bus of each service is now (0,0 when the operator isn't reporting it)
         const all = await routes().catch(() => null);   // the route lines, to put each bus on its road
         if (!alive) return;
@@ -246,7 +249,7 @@ export async function initBus(map, app, sprites) {
         for (const v of svc.filter((v) => v.next?.lat)) { place("s:" + v.no, v.no, code, [v.next.lng, v.next.lat], all, 3000, v.next.load); seen.add("s:" + v.no); }
         for (const k of live.keys()) if (k.startsWith("s:") && !seen.has(k)) live.delete(k);
         drawLive();
-      } catch { if (alive) arrivals.innerHTML = `<p class="sub">Arrivals are unavailable right now.</p>`; }
+      } catch { if (alive) refreshCardContent(arrivals, `<p class="sub">Arrivals are unavailable right now.</p>`); }
       if (alive) timer = setTimeout(refresh, 20000);
     }
     refresh();
@@ -276,10 +279,10 @@ export async function initBus(map, app, sprites) {
     const counts = svc.routes.map((r) => `${r.length} stops`).join(" · ");
     const follow = bus?.id ? followButton(bus.kind, bus.id) : "";
     const loadLabel = bus?.kind === "live-bus" ? busLoad(live.get(String(bus.id))?.load).label : "";
-    const head = `<div class="svc-head"><span class="badge">${esc(no)}</span><div><h2>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>${follow}${loadLabel ? `<p class="sub">${esc(loadLabel)}</p>` : ""}`;
+    const head = `<div class="svc-head"><span class="badge" aria-hidden="true">${esc(no)}</span><div><h2><span class="sr-only">Bus ${esc(no)}, </span>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>${follow}${loadLabel ? `<p class="sub">${esc(loadLabel)}</p>` : ""}`;
     // fade the MRT while a bus route is up, so the route reads first (railOpacity is the style's own, saved at start)
     if (railOpacity !== undefined) map.setPaintProperty("rail-line", "line-opacity", 0.25);
-    const id = showCard(`${head}<p class="sub">Loading route…</p>`, () => {
+    const id = showCard(`${head}<div class="card-details"><p class="sub">Loading route…</p></div>`, () => {
       map.getSource("bus-route").setData(fc([]));
       if (railOpacity !== undefined) map.setPaintProperty("rail-line", "line-opacity", railOpacity);
       const sid = bus?.kind === "live-bus" ? String(bus.id) : "";
@@ -287,13 +290,13 @@ export async function initBus(map, app, sprites) {
       if (sid.startsWith("s:") && !(cur?.kind === "live-bus" && cur.id === sid)) { live.delete(sid); drawLive(); }
     }, { kind: "service", id: String(no) });
     let all;
-    try { all = await routes(); } catch { updateCard(id, `${head}<p class="sub">The route can't be loaded right now.</p>`); return true; }
+    try { all = await routes(); } catch { updateCard(id, `<p class="sub">The route can't be loaded right now.</p>`); return true; }
     if (!isOpen(id)) return true;   // another card opened while the routes downloaded
     const shapes = all.features.filter((f) => f.properties.number === no);
     const ends = new Set(svc.routes.flatMap((r) => [r[0], r.at(-1)]));
     const routeStops = svc.routes.flatMap((codes, d) => codes.filter((c) => stops[c]).map((c) => pt([stops[c].lon, stops[c].lat], { code: c, name: stops[c].name, pattern: d, ...(ends.has(c) && { end: 1 }) })));
     map.getSource("bus-route").setData(fc([...shapes, ...routeStops]));
-    updateCard(id, `${head}${diagram(svc)}`);
+    updateCard(id, diagram(svc));
     const b = new maplibregl.LngLatBounds(); routeStops.forEach((f) => b.extend(f.geometry.coordinates));
     // Follow already owns the camera. Fitting the whole route would yank it away from the bus.
     const following = document.querySelector("#card [data-follow-kind][aria-pressed='true']");
@@ -307,13 +310,18 @@ export async function initBus(map, app, sprites) {
     showService(f.properties.no, id == null || id === "" ? undefined : { kind, id: String(id) });
     spareLive = null;
   };
-  app.onClick("bus-live-3d", openBus("live-bus"));
-  app.onClick("bus-route-end", (f) => showStop(f.properties.code));
-  app.onClick("bus-live-dot", openBus("live-bus"));
-  app.onClick("bus-sim-3d", openBus("sim-bus"));
-  app.onClick("bus-sim-dot", openBus("sim-bus"));
-  app.onClick("bus-route-stop", (f) => showStop(f.properties.code));
-  app.onClick("bus-stop", (f) => showStop(f.properties.code));
+  const busEntry = (kind) => ({
+    group: "Buses", key: (p) => `${kind}:${p.id}`,
+    label: (p) => [`Bus ${p.no}`, kind === "sim-bus" ? "Simulated" : busLoad(p.load).label].filter(Boolean).join(" · "),
+  });
+  const stopEntry = { group: "Bus stops", key: (p) => p.code, label: (p) => `${p.name} · ${p.code}` };
+  const openStop = (f) => showStop(f.properties.code);
+  app.onClick("bus-route-end", openStop, stopEntry);
+  for (const [kind, layers] of [["live-bus", ["bus-live-3d", "bus-live-dot"]], ["sim-bus", ["bus-sim-3d", "bus-sim-dot"]]]) {
+    const entry = busEntry(kind), open = openBus(kind);
+    for (const layer of layers) app.onClick(layer, open, entry);
+  }
+  for (const layer of ["bus-route-stop", "bus-stop"]) app.onClick(layer, openStop, stopEntry);
 
   const nearby = (c, r) => Object.values(stops).map((s) => ({ ...s, dist: metres(c, [s.lon, s.lat]) })).filter((s) => s.dist <= r).sort((a, b) => a.dist - b.dist);
   function search(q) {

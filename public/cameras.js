@@ -20,8 +20,7 @@ export function initCameras(map, app) {
   const card = (c, gone = false) => {
     const mins = Math.max(0, Math.round((Date.now() - c.t) / 60000)), when = sgt(c.t);
     const title = cameraTitle(c.id, cameraNames);
-    return `<h2>${esc(title)}</h2>
-      <img class="photo" src="${esc(c.image)}" alt="${esc(title)}, ${when}" width="1920" height="1080">
+    return `<img class="photo" src="${esc(c.image)}" alt="${esc(title)}, ${when}" width="1920" height="1080">
       <p class="sub">Taken ${when} SGT, ${mins ? `${mins} min ago` : "just now"}</p>
       ${gone ? `<p class="note">This camera isn't reporting right now; showing its last photo.</p>` : failed ? `<p class="note">Couldn't update the photo; showing the last one.</p>` : ""}
       <p class="note">Traffic cameras: LTA via data.gov.sg (Singapore Open Data Licence)</p>`;
@@ -45,7 +44,8 @@ export function initCameras(map, app) {
   app.onClick("camera-pin", (f) => {
     const c = cams.get(f.properties.id);
     if (!c) return;
-    open = { c, card: showCard(card(c), () => { open = null; }) };
+    const title = cameraTitle(c.id, cameraNames);
+    open = { c, card: showCard(`<h2>${esc(title)}</h2><div class="card-details">${card(c)}</div>`, () => { open = null; }) };
     map.easeTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 14) });
   });
   return { count: () => cams.size };

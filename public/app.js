@@ -16,7 +16,7 @@ import { eased, onActivity, watchGestures } from "./pace.js";
 import { writeView, readView } from "./geo.js";
 import { nearMe, formatDistance, nextArrival, howSoon } from "./near.js";
 import { busLoad } from "./bus-load.js";
-import { showCard, updateCard, isOpen, esc, onCardRender, onCardOpen, cardSel } from "./ui.js";
+import { showCard, hideCard, updateCard, isOpen, esc, onCardOpen, cardSel } from "./ui.js";
 
 // A failed registration must not stop the map. The page still loads without the worker.
 if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -36,23 +36,57 @@ document.getElementById("lines").open = innerHeight > 760;
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
 const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });   // tracking fires trackuserlocationstart, which opens Near me
 map.addControl(locate, "bottom-right");
+map.getCanvas().setAttribute("aria-label", "Singapore map. Use the arrow keys to pan, or Nearby to open features in view.");
 
 // layers register their click handlers here; a click goes to the first registered layer under the pointer
 // (planes, then cameras, incidents, carparks, then trains, stations and stops), so one click never opens two cards.
 // Speed lines are not clickable, so a carpark under a line still opens.
 const handlers = [];
-const app = { groups: { buildings: ["building-3d"] }, onClick: (layer, fn) => handlers.push({ layer, fn }) };
+const app = { groups: { buildings: ["building-3d"] }, onClick: (layer, fn, nearby) => handlers.push({ layer, fn, nearby }) };
 window.smallsg = { map, app };   // for poking at from the console
+const visibleLayer = (layer) => map.getLayer(layer) && map.getLayoutProperty(layer, "visibility") !== "none";
 const hit = (point) => {
   const box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
   for (const h of handlers) {
-    if (!map.getLayer(h.layer) || map.getLayoutProperty(h.layer, "visibility") === "none") continue;
+    if (!visibleLayer(h.layer)) continue;
     const f = map.queryRenderedFeatures(box, { layers: [h.layer] })[0];
     if (f) return { h, f };
   }
 };
 map.on("click", (e) => { const r = hit(e.point); if (r) r.h.fn(r.f); });
 map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "pointer" : ""; });
+
+const nearbyBtn = document.getElementById("nearby-btn");
+nearbyBtn.addEventListener("click", () => {
+  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes"].map((name) => [name, new Map()]));
+  const layers = handlers.filter(({ layer, nearby }) => nearby && visibleLayer(layer));
+  const byLayer = new Map(layers.map((h) => [h.layer, h]));
+  const features = layers.length ? map.queryRenderedFeatures({ layers: [...byLayer.keys()] }) : [];
+  const centre = map.getCenter().toArray();
+  for (const feature of features) {
+    const { fn, nearby: { group, key, label } } = byLayer.get(feature.layer.id);
+    const entries = groups.get(group), id = key(feature.properties);
+    if (entries.has(id)) continue;
+    entries.set(id, {
+      name: label(feature.properties), distance: maplibregl.LngLat.convert(feature.geometry.coordinates).distanceTo(centre),
+      open: () => fn(feature),
+    });
+  }
+  const actions = [];
+  let limited = false;
+  const rows = [...groups].filter(([, entries]) => entries.size).map(([group, entries]) => {
+    const sorted = [...entries.values()].sort((a, b) => a.distance - b.distance);
+    limited ||= sorted.length > 8;
+    return `<h3>${group}</h3><ul>${sorted.slice(0, 8).map(({ name, open }) => {
+      const i = actions.push(open) - 1;
+      return `<li><button class="link" type="button" data-nearby-index="${i}">${esc(name)}</button></li>`;
+    }).join("")}</ul>`;
+  }).join("");
+  const info = rows ? (limited ? "Showing up to eight of each type, closest to the map centre. Zoom in to narrow the list." : "")
+    : shareReady ? "No stations, stops or vehicles in view. Pan or zoom the map, or turn on more layers." : "The map is loading. Open Nearby again when it’s ready.";
+  showCard(`<h2>Nearby on the map</h2>${info ? `<p class="sub">${info}</p>` : ""}${rows}`);
+  for (const btn of document.querySelectorAll("[data-nearby-index]")) btn.addEventListener("click", actions[btn.dataset.nearbyIndex]);
+});
 
 // A position from the existing locate control opens one Near me card. A denied or failed
 // locate stays that control's own message. A later position refreshes the card only while
@@ -95,20 +129,25 @@ function nearGroup(title, empty, rows) {
   return `<h3>${title}</h3>${rows || `<p class="sub">${empty}</p>`}`;
 }
 function nearHtml(picked, state) {
-  const stops = picked.stops.map((s) => `<li><button class="link" data-stop="${esc(s.code)}">${esc(s.name)}</button> <span class="sub">${esc(busDetail(s, state))}</span></li>`).join("");
-  const taxis = picked.taxis.map((t) => `<li data-taxi="${t.coord[0].toFixed(6)},${t.coord[1].toFixed(6)}"><button class="link">Free taxi</button> <span class="sub">${esc(formatDistance(t.dist))}</span></li>`).join("");
+  const stops = picked.stops.map((s) => `<li><button class="link" data-stop="${esc(s.code)}" data-focus-key="stop-${esc(s.code)}">${esc(s.name)}</button> <span class="sub">${esc(busDetail(s, state))}</span></li>`).join("");
+  const taxis = picked.taxis.map((t) => {
+    const coord = `${t.coord[0].toFixed(6)},${t.coord[1].toFixed(6)}`;
+    return `<li data-taxi="${coord}"><button class="link" data-focus-key="taxi-${coord}">Free taxi</button> <span class="sub">${esc(formatDistance(t.dist))}</span></li>`;
+  }).join("");
   const parks = picked.carparks.map((p) => {
     const lots = p.cars == null ? "lots unknown" : `${Number(p.cars).toLocaleString("en-SG")} free`;
-    return `<li data-carpark="${esc(p.id)}"><button class="link">${esc(p.name || p.id)}</button> <span class="sub">${esc(`${formatDistance(p.dist)} · ${lots}`)}</span></li>`;
+    return `<li data-carpark="${esc(p.id)}"><button class="link" data-focus-key="carpark-${esc(p.id)}">${esc(p.name || p.id)}</button> <span class="sub">${esc(`${formatDistance(p.dist)} · ${lots}`)}</span></li>`;
   }).join("");
   const note = state.loading ? `<p class="sub">Loading arrivals…</p>` : state.failed ? `<p class="sub">Arrivals are unavailable right now.</p>` : "";
-  return `<h2>Near me</h2>${nearGroup("Next buses", "No stops within 400 m.", stops && `<ul>${stops}</ul>${note}`)}${nearGroup("Free taxis", "No free taxis within 800 m.", taxis && `<ul>${taxis}</ul>`)}${nearGroup("Carparks", "No carparks within 800 m.", parks && `<ul>${parks}</ul>`)}`;
+  return nearGroup("Next buses", "No stops within 400 m.", stops && `<ul>${stops}</ul>${note}`)
+    + nearGroup("Free taxis", "No free taxis within 800 m.", taxis && `<ul>${taxis}</ul>`)
+    + nearGroup("Carparks", "No carparks within 800 m.", parks && `<ul>${parks}</ul>`);
 }
 function paintNear(html) {
   if (html === nearShown && isOpen(nearId)) return;
   nearShown = html;
   if (isOpen(nearId)) updateCard(nearId, html);
-  else nearId = showCard(html, () => { nearId = 0; nearShown = ""; });
+  else nearId = showCard(`<h2>Near me</h2><div class="card-details">${html}</div>`, () => { nearId = 0; nearShown = ""; });
 }
 async function showNear(origin, force) {
   const ticket = ++nearTicket;
@@ -207,7 +246,6 @@ function followFrame(now) {
   raf = requestAnimationFrame(followFrame);
 }
 onActivity(() => { if (followed && !raf) raf = requestAnimationFrame(followFrame); });
-onCardRender(syncFollowButton);
 // The drag already owns the camera, so this only clears the follow value.
 map.on("dragstart", () => {
   if (!followed) return;
@@ -217,13 +255,6 @@ map.on("dragstart", () => {
 });
 map.on("pitchstart", () => { pitching = true; });
 map.on("pitchend", () => { pitching = false; });
-// Escape releases the camera and leaves the card open. The next Escape still closes the card.
-addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !followed) return;
-  setFollow(followStep(followed, { type: "stop" }));
-  e.preventDefault();
-  e.stopPropagation();
-}, true);
 
 map.on("load", async () => {
   map.addSource("place", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -264,7 +295,6 @@ map.on("load", async () => {
   if (map.getLayer("taxi-heat") && map.getLayer("taxi-dot")) map.moveLayer("taxi-heat", "taxi-dot");
   app.weather?.raise();
   if (map.getLayer("place-pin")) map.moveLayer("place-pin");
-  document.getElementById("suggest").innerHTML = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])].map((s) => `<option value="${esc(s)}">`).join("");
   applyToggles();
   app.night = initNight(map, app);
   restoreView(savedView);
@@ -347,19 +377,22 @@ map.on("moveend", () => {
 });
 document.getElementById("wx").addEventListener("click", (e) => { if (e.target.closest("[data-wx]")) writeHash(); });
 const layersBtn = document.getElementById("layers-btn"), layerPanel = document.getElementById("layer-panel");
+const phone = matchMedia("(max-width: 640px)");
 function setLayers(open) {
   layerPanel.classList.toggle("open", open);
   layersBtn.setAttribute("aria-expanded", String(open));
 }
 layersBtn.addEventListener("click", () => setLayers(layersBtn.getAttribute("aria-expanded") !== "true"));
-onCardOpen(() => {
+onCardOpen((open) => {
   writeHash();
-  if (matchMedia("(max-width: 640px)").matches) setLayers(false);
+  if (!open) return;
+  syncFollowButton();
+  if (phone.matches) setLayers(false);
 });
 
 // ---- search: a station, a bus, a stop, or a place in Singapore ----
-const qInput = document.getElementById("q"), hits = document.getElementById("hits");
-let placeTimer = 0, placeGen = 0, lastPlaces = [];
+const searchForm = document.getElementById("search"), qInput = document.getElementById("q"), hits = document.getElementById("hits");
+let placeTimer = 0, placeGen = 0;
 function localHits(q) {
   const s = q.toLowerCase();
   const names = [...(app.rail?.suggestions || []), ...(app.bus?.suggestions || [])];
@@ -375,59 +408,75 @@ function showPlace(p) {
   map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 16) });
   showCard(`<h2>${esc(p.name)}</h2><p class="note">Place: OpenStreetMap</p>`);
 }
-function paintHits(q) {
-  const local = q.length >= 2 ? localHits(q) : [];
-  const rows = [
-    ...local.map((n) => `<li><button type="button" data-find="${esc(n)}">${esc(n)}<span class="kind">On the map</span></button></li>`),
-    ...lastPlaces.map((p) => `<li><button type="button" data-place="${p.lon},${p.lat}"><span class="nm">${esc(p.name)}</span><span class="kind">Place</span></button></li>`),
-  ];
-  hits.innerHTML = rows.join("");
-  hits.hidden = !rows.length;
+function dismissHits() {
+  hits.hidden = true;
+  clearTimeout(placeTimer);
+  placeGen++;
 }
 async function loadPlaces(q) {
-  const gen = ++placeGen;
   try {
     const r = await fetch("/api/places?q=" + encodeURIComponent(q));
     const j = r.ok ? await r.json() : { places: [] };
-    if (gen !== placeGen || qInput.value.trim() !== q) return;
-    lastPlaces = Array.isArray(j.places) ? j.places : [];
-  } catch {
-    if (gen !== placeGen) return;
-    lastPlaces = [];
-  }
-  paintHits(q);
+    return Array.isArray(j.places) ? j.places : [];
+  } catch { return []; }
 }
 qInput.addEventListener("input", () => {
+  dismissHits();
   const q = qInput.value.trim();
-  lastPlaces = [];
-  paintHits(q);
-  clearTimeout(placeTimer);
+  const local = q.length >= 2 ? localHits(q) : [];
+  hits.innerHTML = local.map((n) => `<li><button type="button" data-find="${esc(n)}">${esc(n)}<span class="kind">On the map</span></button></li>`).join("");
+  hits.hidden = !local.length;
   if (q.length < 2) return;
-  placeTimer = setTimeout(() => loadPlaces(q), 350);
+  const gen = placeGen;
+  placeTimer = setTimeout(async () => {
+    const places = await loadPlaces(q);
+    if (gen !== placeGen || !places.length) return;
+    hits.insertAdjacentHTML("beforeend", places.map((p) => `<li><button type="button" data-place="${esc(p.lon)},${esc(p.lat)}"><span class="nm">${esc(p.name)}</span><span class="kind">Place</span></button></li>`).join(""));
+    hits.hidden = false;
+  }, 350);
 });
 hits.addEventListener("click", (e) => {
   const find = e.target.closest("[data-find]");
   const place = e.target.closest("[data-place]");
-  if (find) { hits.hidden = true; openQuery(find.dataset.find); return; }
-  if (!place) return;
+  if (!find && !place) return;
+  qInput.focus({ preventScroll: true });
+  dismissHits();
+  if (find) { openQuery(find.dataset.find); return; }
   const [lon, lat] = place.dataset.place.split(",").map(Number);
   const name = place.querySelector(".nm")?.textContent || "";
-  hits.hidden = true;
   if (Number.isFinite(lon) && Number.isFinite(lat)) showPlace({ name, lon, lat });
 });
-document.getElementById("search").addEventListener("submit", async (e) => {
+searchForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = qInput.value.trim();
-  hits.hidden = true;
+  dismissHits();
   if (!q) return;
   if (openQuery(q)) return;
-  clearTimeout(placeTimer);
-  await loadPlaces(q);
-  hits.hidden = true;
-  if (lastPlaces[0]) return showPlace(lastPlaces[0]);
+  const gen = placeGen;
+  const [place] = await loadPlaces(q);
+  if (gen !== placeGen) return;
+  if (place) return showPlace(place);
   showCard(`<h2>Nothing found</h2><p class="sub">No station, bus, stop or place matches “${esc(q)}”.</p>`);
 });
-document.addEventListener("click", (e) => { if (!e.target.closest("#search")) hits.hidden = true; });
+searchForm.addEventListener("focusout", (e) => { if (!searchForm.contains(e.relatedTarget)) dismissHits(); });
+document.addEventListener("click", (e) => { if (!e.target.closest("#search")) dismissHits(); });
+
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.repeat) return;
+  if (followed) {
+    setFollow(followStep(followed, { type: "stop" }));
+  } else if (!hits.hidden) {
+    qInput.focus({ preventScroll: true });
+    dismissHits();
+  } else if (phone.matches && layerPanel.classList.contains("open")) {
+    setLayers(false);
+    layersBtn.focus({ preventScroll: true });
+  } else if (!hideCard()) {
+    if (searchForm.contains(document.activeElement)) dismissHits();
+    return;
+  }
+  e.preventDefault();
+});
 
 // ---- links inside cards and the legend ----
 document.addEventListener("click", (e) => {
