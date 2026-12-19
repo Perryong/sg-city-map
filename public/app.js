@@ -7,6 +7,7 @@ import { initCameras } from "./cameras.js";
 import { initTaxis } from "./taxis.js";
 import { initTraffic } from "./traffic.js";
 import { initCarparks } from "./carparks.js";
+import { initEvCharging } from "./ev-charging.js";
 import { initWeather } from "./weather.js";
 import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
@@ -236,6 +237,7 @@ map.on("load", async () => {
     Promise.resolve().then(() => (app.planes = initPlanes(map, app))),
     Promise.resolve().then(() => (app.cameras = initCameras(map, app))),
     Promise.resolve().then(() => (app.taxis = initTaxis(map, app, sprites))),
+    Promise.resolve().then(() => (app.evCharging = initEvCharging(map, app))),
     Promise.resolve().then(() => (app.traffic = initTraffic(map, app))),
     Promise.resolve().then(() => (app.carparks = initCarparks(map, app))),
     // bus after rail: its layers slot in between the rail lines and the stations
@@ -272,6 +274,7 @@ map.on("load", async () => {
 function applyToggles() {
   for (const box of document.querySelectorAll("[data-group]"))
     for (const id of app.groups[box.dataset.group] || []) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", box.checked ? "visible" : "none");
+  app.evCharging?.sync();
 }
 document.querySelector(".toggles").addEventListener("change", () => { applyToggles(); writeHash(); });
 
@@ -501,6 +504,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Traffic speeds and incidents</b>: LTA DataMall, updated about every 5 minutes. The key stays on the server.</li>
     <li><b>Train service alerts</b>: LTA DataMall, about every 90 seconds. The key stays on the server.</li>
     <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li>
+    <li><b>EV charging</b> shows locations and availability reported by LTA DataMall’s EV Charging Points Batch, refreshed about every five minutes under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>.</li>
     <li><b>Places</b>: OpenStreetMap, via Nominatim. A search for an address, postcode or building stays on the server.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>
