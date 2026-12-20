@@ -328,6 +328,7 @@ function applyToggles() {
     }
   }
   app.evCharging?.sync();
+  app.rail?.syncCrowding(replaying);
 }
 document.querySelector(".toggles").addEventListener("change", () => {
   applyToggles();

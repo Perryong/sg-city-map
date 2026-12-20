@@ -2,12 +2,16 @@
 // simulated trains running them. There is no public live feed of train positions in Singapore, so the trains are
 // evenly spaced at a typical headway and speed, on the same clock for every viewer, during operating hours.
 import { measure, along, project, trainDistances, metres, screenSprite } from "./geo.js";
-import { showCard, esc, fitPadding, followButton } from "./ui.js";
+import { showCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
 import { eased } from "./pace.js";
+import { CROWD_LEVELS, crowdPlatforms, crowdReadings, watchCrowding } from "./station-crowding.js";
 
 // average speed including station stops (m/s) and headway (s)
 const RUN = { MRT: { speed: 11, headway: 300 }, LRT: { speed: 7, headway: 420 } };
 const fc = (features) => ({ type: "FeatureCollection", features });
+const crowdTime = new Intl.DateTimeFormat("en-SG", {
+  timeZone: "Asia/Singapore", hour: "numeric", minute: "2-digit",
+});
 
 // sprites: from loadSprites (sprites.js), or null to draw trains as dots only
 export async function initRail(map, app, sprites) {
@@ -56,6 +60,58 @@ export async function initRail(map, app, sprites) {
   app.groups.rail = ["rail-casing", "rail-line", "rail-alert", "rail-station", "rail-alert-station", "rail-label"];
   app.groups.trains = ["rail-train", "rail-train-3d"];
 
+  const crowdLayer = "rail-crowding", crowdToggle = document.querySelector('[data-group="crowding"]');
+  const railToggle = document.querySelector('[data-group="rail"]');
+  const platforms = stations.map(crowdPlatforms);
+  let stopCrowding, stationCard, crowdByLine = new Map();
+  map.addSource(crowdLayer, { type: "geojson", data: fc([]) });
+  map.addLayer({
+    id: crowdLayer, type: "circle", source: crowdLayer,
+    layout: { visibility: "none" },
+    paint: { "circle-radius": z(5, 14), "circle-color": "transparent",
+      "circle-stroke-color": ["get", "colour"], "circle-stroke-width": z(2, 4) },
+  }, "rail-label");
+  app.groups.crowding = [crowdLayer];
+
+  function crowdDetails(s) {
+    if (!stopCrowding || !platforms[s.i].length) return "";
+    const rows = crowdReadings(platforms[s.i], crowdByLine, Date.now()).map(({ line, reading }) => {
+      const value = reading
+        ? `${CROWD_LEVELS[reading.level].label} · ${crowdTime.format(reading.startsAt)} to ${crowdTime.format(reading.endsAt)} SGT`
+        : "Reading unavailable";
+      return `<li>${esc(LINE[line].name)} · ${esc(value)}</li>`;
+    });
+    return `<h3>Platform crowding</h3><ul>${rows.join("")}</ul><p class="note">LTA DataMall · Station rings show the busiest reported platform.</p>`;
+  }
+
+  function paintCrowding(byLine, now) {
+    crowdByLine = byLine;
+    const points = stations.flatMap((s) => {
+      const level = crowdReadings(platforms[s.i], byLine, now).reduce((highest, { reading }) => {
+        const level = CROWD_LEVELS[reading?.level];
+        return level && (!highest || level.rank > highest.rank) ? level : highest;
+      }, null);
+      return level ? [{ type: "Feature", properties: { colour: level.colour },
+        geometry: { type: "Point", coordinates: [s.lon, s.lat] } }] : [];
+    });
+    map.getSource(crowdLayer).setData(fc(points));
+    if (stationCard && isOpen(stationCard.id)) {
+      document.getElementById("platform-crowding").innerHTML = crowdDetails(stationCard.station);
+    }
+  }
+
+  function syncCrowding(replaying = false) {
+    const enabled = crowdToggle.checked && railToggle.checked && !replaying;
+    map.setLayoutProperty(crowdLayer, "visibility", enabled ? "visible" : "none");
+    if (enabled && !stopCrowding) {
+      stopCrowding = watchCrowding(paintCrowding);
+    } else if (!enabled && stopCrowding) {
+      stopCrowding();
+      stopCrowding = null;
+      paintCrowding(new Map(), Date.now());
+    }
+  }
+
   // ---- simulated trains ----
   // MRT runs about 5:30 am to 12:30 am Singapore time
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };
@@ -84,8 +140,10 @@ export async function initRail(map, app, sprites) {
   const chips = (ids) => ids.map((id) => `<button class="chip" data-line="${esc(id)}" style="--rail-colour:${LINE[id].colour}">${esc(LINE[id].name)}</button>`).join("");
   function showStation(s, opts) {
     const near = app.bus?.nearby([s.lon, s.lat], 300) || [];
-    showCard(`<h2>${esc(s.name)}</h2><p class="sub">${esc(s.codes.join(" · ") || "Station")}</p>${chips(s.lines)}
+    const id = showCard(`<h2>${esc(s.name)}</h2><p class="sub">${esc(s.codes.join(" · ") || "Station")}</p>${chips(s.lines)}
+      <div id="platform-crowding">${crowdDetails(s)}</div>
       <h3>Bus stops within 300 m</h3>${near.length ? `<ul>${near.slice(0, 8).map((b) => `<li><button class="link" data-stop="${esc(b.code)}">${esc(b.name)}</button> <span class="sub">${esc(b.code)} · ${Math.round(b.dist)} m</span></li>`).join("")}</ul>` : `<p class="sub">None</p>`}`, undefined, { kind: "station", id: String(s.i) });
+    stationCard = { id, station: s };
     if (opts?.place !== false) map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 15) });
   }
   function showLine(id) {
@@ -171,5 +229,5 @@ export async function initRail(map, app, sprites) {
   poll();
   setInterval(poll, 90 * 1000);
 
-  return { showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: () => tick(true) };
+  return { syncCrowding, showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: () => tick(true) };
 }
