@@ -60,9 +60,9 @@ export async function initRail(map, app, sprites) {
   // MRT runs about 5:30 am to 12:30 am Singapore time
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };
   let trainCount = 0, trainList = [];
-  function tick() {
-    if (eased()) return;
-    const now = Date.now(), t = now / 1000;
+  function tick(force = false) {
+    if (!force && eased()) return;
+    const now = app.replay.at() ?? Date.now(), t = now / 1000;
     trainList = running(now) ? paths.flatMap((p) => trainDistances(p.m.length, p.loop, p.run.speed, p.run.headway, t + p.i * 97).map((tr) => ({ p, ...tr }))) : [];
     trainCount = trainList.length;
     map.getSource("trains").setData(fc(trainList.map(({ p, d, dir }, k) => {
@@ -75,7 +75,9 @@ export async function initRail(map, app, sprites) {
       return { type: "Feature", properties, geometry: { type: "Point", coordinates: here } };
     })));
   }
-  tick(); setInterval(tick, 100);   // ponytail: steady speed, no dwell at stations; add dwell if trains need to visibly stop
+  tick(app.replay.at() != null);
+  setInterval(() => { if (app.replay.at() == null) tick(); }, 100);
+  map.on("moveend", () => { if (app.replay.at() != null) tick(true); });
 
   // ---- cards ----
   // buttons, so a line card opens from here too (the legend is hidden on phones)
@@ -105,7 +107,7 @@ export async function initRail(map, app, sprites) {
     const { p, dir } = tr, to = p.loop ? (p.name.includes("↺") ? "anticlockwise loop" : "loop") : dir > 0 ? p.ends[1] : p.ends[0];
     showCard(`<h2><span class="chip" style="--rail-colour:${p.colour}">${esc(p.line)}</span> ${esc(LINE[p.line].name)} train</h2>
       <p class="sub">Towards ${esc(to || "the end of the line")}</p>
-      ${followButton("train", String(k))}
+      ${app.replay.at() == null ? followButton("train", String(k)) : ""}
       <p class="note">Simulated: Singapore publishes no live train positions, so trains run evenly spaced at a typical headway (${Math.round(RUN[p.kind].headway / 60)} min) and speed. For live service status see the operator's alerts.</p>`);
   }
 
@@ -169,5 +171,5 @@ export async function initRail(map, app, sprites) {
   poll();
   setInterval(poll, 90 * 1000);
 
-  return { showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert };
+  return { showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: () => tick(true) };
 }

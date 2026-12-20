@@ -4,6 +4,7 @@
 import { deadReckon, greatCircle, sdfAlpha } from "./geo.js";
 import { showCard, updateCard, esc, followButton } from "./ui.js";
 import { eased } from "./pace.js";
+import { replayTime } from "./replay.js";
 
 const fc = (features) => ({ type: "FeatureCollection", features });
 const TRAIL = 60;   // reports kept per plane (5 minutes at 5 s)
@@ -43,35 +44,63 @@ export function initPlanes(map, app) {
   app.groups.planes = ["plane", "plane-trail", "plane-route-flown", "plane-route-ahead"];
 
   const planes = new Map();   // hex -> { a: latest report, at: when it arrived, trail }
-  let selected = null;
+  let selected = null, pending = false, drawnReplay;
   async function poll() {
+    if (pending) return;
+    pending = true;
     try {
-      const j = await fetch("api/planes", { cache: "no-store" }).then((r) => r.json());
+      const r = await fetch("api/planes", { cache: "no-store", signal: AbortSignal.timeout(25_000) });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      if (!Array.isArray(j.ac)) throw new Error("bad aircraft payload");
       const at = Date.now();
-      for (const a of j.ac || []) {
+      const reports = j.ac.filter((a) => a?.h && Number.isFinite(a.lat) && Number.isFinite(a.lon));
+      for (const a of reports) {
         a.alt = a.alt === "ground" ? 0 : +a.alt || 0;
         const p = planes.get(a.h) || { trail: [] };
         p.trail.push([a.lon, a.lat]); if (p.trail.length > TRAIL) p.trail.shift();
         planes.set(a.h, { ...p, a, at });
       }
       for (const [h, p] of planes) if (at - p.at > 60000) planes.delete(h);
+      if (!Number.isFinite(j.now) || at - j.now < 60_000) app.replay.capture("planes", at, () => reports);
     } catch (e) { console.warn("planes", e); }
+    finally { pending = false; }
   }
   const ready = poll(); setInterval(poll, 5000);
 
   const now = (p) => (p.a.gs && p.a.trk != null && p.a.alt > 0 ? deadReckon(p.a.lon, p.a.lat, p.a.gs, p.a.trk, Math.min(30, (Date.now() - p.at) / 1000)) : [p.a.lon, p.a.lat]);
-  setInterval(() => {
-    if (eased()) return;
+  const point = (a, coordinates, capturedAt) => ({
+    type: "Feature", properties: { h: a.h, trk: a.trk || 0, alt: a.alt, f: a.f || a.r || a.h, ...(capturedAt != null && { capturedAt }) },
+    geometry: { type: "Point", coordinates },
+  });
+  function drawLive(force = false) {
+    if (app.replay.at() != null || (!force && eased())) return;
     const feats = [], trails = [];
-    for (const [h, p] of planes) {
+    for (const p of planes.values()) {
       const c = now(p);
-      feats.push({ type: "Feature", properties: { h, trk: p.a.trk || 0, alt: p.a.alt, f: p.a.f || p.a.r || h }, geometry: { type: "Point", coordinates: c } });
+      feats.push(point(p.a, c));
       if (p.trail.length > 1) trails.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...p.trail, c] } });
     }
     map.getSource("planes").setData(fc(feats));
     map.getSource("plane-trails").setData(fc(trails));
     if (selected) drawRoute();
-  }, 100);
+  }
+  setInterval(drawLive, 100);
+  function drawReplay() {
+    if (app.replay.at() == null) {
+      drawnReplay = undefined;
+      drawLive(true);
+      return;
+    }
+    const frame = app.replay.frame("planes");
+    if (frame === drawnReplay) return;
+    if (drawnReplay === undefined) {
+      map.getSource("plane-trails").setData(fc([]));
+      map.getSource("plane-route").setData(fc([]));
+    }
+    drawnReplay = frame;
+    map.getSource("planes").setData(fc(frame ? frame.data.map((a) => point(a, [a.lon, a.lat], frame.at)) : []));
+  }
 
   // ---- a plane's card and route ----
   let route = null;   // { o: [lon,lat], d: [lon,lat] } from adsbdb
@@ -83,16 +112,17 @@ export function initPlanes(map, app) {
     map.getSource("plane-route").setData(fc(feats));
   }
   const airport = (x) => (x ? `<b>${esc(x.iata_code || x.icao_code)}</b> ${esc(x.name)}<br><span class="sub">${esc(x.municipality)}, ${esc(x.country_name)}</span>` : "?");
-  async function showPlane(h) {
-    const p = planes.get(h); if (!p) return;
-    let a = p.a; selected = h; route = null;
-    const facts = () => { a = planes.get(h)?.a || a; return `<table>
+  const facts = (a) => `<table>
       <tr><td>Altitude</td><td>${a.alt ? a.alt.toLocaleString() + " ft" : "On the ground"}${a.vr ? ` (${a.vr > 0 ? "climbing" : "descending"} ${Math.abs(a.vr).toLocaleString()} ft/min)` : ""}</td></tr>
       <tr><td>Speed</td><td>${a.gs ? Math.round(a.gs) + " kt (" + Math.round(a.gs * 1.852) + " km/h)" : "–"}</td></tr>
       <tr><td>Heading</td><td>${a.trk != null ? Math.round(a.trk) + "°" : "–"}</td></tr>
-      <tr><td>Aircraft</td><td>${esc(a.t || "?")} · ${esc(a.r || a.h)}</td></tr></table>`; };
+      <tr><td>Aircraft</td><td>${esc(a.t || "?")} · ${esc(a.r || a.h)}</td></tr></table>`;
+  async function showPlane(h) {
+    if (app.replay.at() != null) return;
+    const p = planes.get(h); if (!p) return;
+    const a = p.a; selected = h; route = null;
     const head = `<h2>${esc(a.f || a.r || a.h)}</h2>${followButton("plane", String(h))}`;
-    const id = showCard(`${head}<div class="card-details">${facts()}<p class="sub">Looking up the flight…</p></div>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); }, { kind: "plane", id: String(h) });
+    const id = showCard(`${head}<div class="card-details">${facts(a)}<p class="sub">Looking up the flight…</p></div>`, () => { selected = null; route = null; map.getSource("plane-route").setData(fc([])); }, { kind: "plane", id: String(h) });
     const get = (u) => fetch(u).then((r) => r.json()).then((j) => (typeof j.response === "object" ? j.response : null)).catch(() => null);
     const [fr, ac] = await Promise.all([a.f ? get(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(a.f)}`) : null, get(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(a.h)}`)]);
     if (selected !== h) return;
@@ -100,12 +130,20 @@ export function initPlanes(map, app) {
     if (f?.origin && f?.destination) { route = { o: [f.origin.longitude, f.origin.latitude], d: [f.destination.longitude, f.destination.latitude] }; drawRoute(); }
     updateCard(id, `<p class="sub">${esc(f?.airline?.name || craft?.registered_owner || "")}</p>
       ${f ? `<h3>Route</h3><table><tr><td>From</td><td>${airport(f.origin)}</td></tr><tr><td>To</td><td>${airport(f.destination)}</td></tr></table>` : `<p class="sub">Route unknown for this callsign.</p>`}
-      <h3>Now</h3>${facts()}${craft ? `<p class="sub">${esc(craft.manufacturer)} ${esc(craft.type)}</p>` : ""}
+      <h3>Now</h3>${facts(planes.get(h)?.a || a)}${craft ? `<p class="sub">${esc(craft.manufacturer)} ${esc(craft.type)}</p>` : ""}
       <p class="note">Position: live ADS-B (adsb.lol / adsb.fi). Route: adsbdb, by callsign; the line is the great-circle path, not the filed flight plan.</p>`);
   }
-  app.onClick("plane", (feat) => showPlane(feat.properties.h), {
+  app.onClick("plane", ({ properties: { h, capturedAt } }) => {
+    if (app.replay.at() == null) {
+      if (capturedAt == null) showPlane(h);
+      return;
+    }
+    const frame = app.replay.frame("planes");
+    const a = frame && frame.at === capturedAt && frame.data.find((report) => report.h === h);
+    if (a) showCard(`<h2>${esc(a.f || a.r || a.h)}</h2>${facts(a)}<p class="note">Captured in this tab at ${replayTime(frame.at)} · ADS-B</p>`);
+  }, {
     group: "Planes", key: (p) => p.h, label: (p) => `Flight ${p.f}`,
   });
   const where = (id) => { const p = planes.get(String(id)); return p ? now(p) : null; };
-  return { count: () => planes.size, where, show: showPlane, ready };
+  return { count: () => planes.size, where, show: showPlane, ready, drawReplay };
 }

@@ -9,6 +9,7 @@ import { initTraffic } from "./traffic.js";
 import { initCarparks } from "./carparks.js";
 import { initEvCharging } from "./ev-charging.js";
 import { initWeather } from "./weather.js";
+import { initReplay } from "./replay.js";
 import { initNight } from "./night.js";
 import { loadSprites } from "./sprites.js";
 import { followStep, followEase } from "./follow.js";
@@ -43,6 +44,18 @@ map.getCanvas().setAttribute("aria-label", "Singapore map. Use the arrow keys to
 // Speed lines are not clickable, so a carpark under a line still opens.
 const handlers = [];
 const app = { groups: { buildings: ["building-3d"] }, onClick: (layer, fn, nearby) => handlers.push({ layer, fn, nearby }) };
+app.replay = initReplay((modeChanged) => {
+  if (!document.getElementById("card").hidden) hideCard();
+  if (modeChanged) {
+    if (followed) setFollow(null);
+    applyToggles();
+  }
+  app.taxis?.drawReplay();
+  app.planes?.drawReplay();
+  app.traffic?.drawReplay();
+  app.rail?.drawReplay();
+  app.bus?.drawReplay();
+});
 window.smallsg = { map, app };   // for poking at from the console
 const visibleLayer = (layer) => map.getLayer(layer) && map.getLayoutProperty(layer, "visibility") !== "none";
 const hit = (point) => {
@@ -150,6 +163,7 @@ function paintNear(html) {
   else nearId = showCard(`<h2>Near me</h2><div class="card-details">${html}</div>`, () => { nearId = 0; nearShown = ""; });
 }
 async function showNear(origin, force) {
+  if (app.replay.at() != null) return;
   const ticket = ++nearTicket;
   const picked = pickNear(origin);
   const codes = picked.stops.map((s) => String(s.code)).filter((c) => /^\d{5}$/.test(c));
@@ -301,12 +315,25 @@ map.on("load", async () => {
 });
 
 // ---- layer switches ----
+const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging"]);
+const LIVE_LAYERS = new Set(["traffic-speed", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
 function applyToggles() {
-  for (const box of document.querySelectorAll("[data-group]"))
-    for (const id of app.groups[box.dataset.group] || []) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", box.checked ? "visible" : "none");
+  const replaying = app.replay.at() != null;
+  for (const box of document.querySelectorAll("[data-group]")) {
+    const group = box.dataset.group;
+    for (const id of app.groups[group] || []) {
+      if (!map.getLayer(id)) continue;
+      const visible = box.checked && !(replaying && (LIVE_GROUPS.has(group) || LIVE_LAYERS.has(id)));
+      map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+    }
+  }
   app.evCharging?.sync();
 }
-document.querySelector(".toggles").addEventListener("change", () => { applyToggles(); writeHash(); });
+document.querySelector(".toggles").addEventListener("change", () => {
+  applyToggles();
+  if (app.replay.at() != null) app.bus?.drawReplay();
+  writeHash();
+});
 
 // ---- the address: the camera, the layers that are on, and the open card ----
 // Read before the map can move, so a link is still here when the first moveend arrives.
@@ -542,6 +569,7 @@ weather(); setInterval(weather, 10 * 60000);
 document.getElementById("about-btn").addEventListener("click", () => showCard(`<h2>About Small SG</h2>
   <p>A live map of Singapore, after <a href="https://smallsf.com" target="_blank" rel="noopener">Small SF</a>.</p>
   <p>Day and night follow the sun at Singapore. The weather timeline uses the moment it is showing.</p>
+  <p>Vehicle replay shows the last hour of taxi, plane and traffic incident data captured in this tab. Trains and buses use their simulated positions at the selected time.</p>
   <h3>Live</h3><ul>
     <li><b>Bus arrivals</b> and the position of each incoming bus: LTA DataMall, via arrivelah (busrouter.sg); zoomed in, the buses around the view come straight from LTA DataMall.</li>
     <li><b>Planes</b>: ADS-B from volunteer receivers (adsb.lol, adsb.fi). Origin and destination: adsbdb, looked up by callsign.</li>

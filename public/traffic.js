@@ -2,6 +2,7 @@
 // lands on whatever is underneath. A failed refresh keeps the last lines and dots.
 import { showCard, esc } from "./ui.js";
 import { initErp } from "./erp.js";
+import { replayTime } from "./replay.js";
 
 const empty = () => ({ type: "FeatureCollection", features: [] });
 
@@ -32,27 +33,49 @@ export function initTraffic(map, app) {
   });
   app.onClick("traffic-incident", (f) => {
     const p = f.properties;
-    showCard(`<h2>${esc(p.type)}</h2><p>${esc(p.message)}</p><p class="note">Traffic: LTA DataMall</p>`);
+    const frame = app.replay.frame("incidents");
+    if (app.replay.at() != null ? !frame || frame.at !== p.capturedAt : p.capturedAt != null) return;
+    const note = frame ? `Captured in this tab at ${replayTime(frame.at)} · LTA DataMall` : "Traffic: LTA DataMall";
+    showCard(`<h2>${esc(p.type)}</h2><p>${esc(p.message)}</p><p class="note">${esc(note)}</p>`);
   });
   app.groups.traffic = ["traffic-speed", "traffic-incident", ...initErp(map, app)];
 
-  let incidents = null, failed = false; // null until a fetch has been drawn; a later failure leaves the count
+  let live, failed = false, drawnReplay;
+  function drawReplay() {
+    const source = map.getSource("traffic-incident");
+    if (app.replay.at() == null) {
+      drawnReplay = undefined;
+      source.setData(live ?? empty());
+      return;
+    }
+    const frame = app.replay.frame("incidents");
+    if (frame === drawnReplay) return;
+    drawnReplay = frame;
+    const data = empty();
+    if (frame) data.features = frame.data.features.map((f) => ({
+      ...f, properties: { ...f.properties, capturedAt: frame.at },
+    }));
+    source.setData(data);
+  }
   async function poll() {
     try {
-      const r = await fetch("/api/traffic");
+      const r = await fetch("/api/traffic", { signal: AbortSignal.timeout(25_000) });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
-      if (j.speeds?.type !== "FeatureCollection" || j.incidents?.type !== "FeatureCollection") throw new Error("bad payload");
+      if (!Array.isArray(j.speeds?.features) || !Array.isArray(j.incidents?.features) ||
+        j.speeds.type !== "FeatureCollection" || j.incidents.type !== "FeatureCollection") throw new Error("bad traffic payload");
       map.getSource("traffic-speed").setData(j.speeds);
-      map.getSource("traffic-incident").setData(j.incidents);
-      incidents = j.incidents.features.length;
+      live = j.incidents;
+      app.replay.capture("incidents", Date.now(), () => live);
+      if (app.replay.at() == null) drawReplay();
       failed = false;
     } catch { failed = true; } // keep the last lines and dots
   }
   poll();
   setInterval(poll, 60000);
   return {
-    incidents: () => incidents,
-    unavailable: () => failed && incidents == null,
+    drawReplay,
+    incidents: () => live?.features.length,
+    unavailable: () => failed && !live,
   };
 }
