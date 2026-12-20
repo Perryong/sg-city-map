@@ -57,24 +57,47 @@ export function initTraffic(map, app) {
     }));
     source.setData(data);
   }
-  async function poll() {
+  async function fetchPart(part) {
+    const response = await fetch(`/api/traffic?part=${part}`, { signal: AbortSignal.timeout(25_000) });
+    if (!response.ok) throw new Error(String(response.status));
+    const data = (await response.json())[part];
+    if (data?.type !== "FeatureCollection" || !Array.isArray(data.features)) throw new Error("Bad traffic feed");
+    return data;
+  }
+
+  async function pollIncidents() {
     try {
-      const r = await fetch("/api/traffic", { signal: AbortSignal.timeout(25_000) });
-      if (!r.ok) throw new Error(r.status);
-      const j = await r.json();
-      if (!Array.isArray(j.speeds?.features) || !Array.isArray(j.incidents?.features) ||
-        j.speeds.type !== "FeatureCollection" || j.incidents.type !== "FeatureCollection") throw new Error("bad traffic payload");
-      map.getSource("traffic-speed").setData(j.speeds);
-      live = j.incidents;
+      live = await fetchPart("incidents");
       app.replay.capture("incidents", Date.now(), () => live);
       if (app.replay.at() == null) drawReplay();
       failed = false;
-    } catch { failed = true; } // keep the last lines and dots
+    } catch { failed = true; }
   }
-  poll();
-  setInterval(poll, 60000);
+  let speedTimer, speedPending = false;
+  async function pollSpeed() {
+    if (speedPending) return;
+    speedPending = true;
+    try {
+      const data = await fetchPart("speeds");
+      if (speedTimer) map.getSource("traffic-speed").setData(data);
+    } catch { /* keep the last speed bands */ }
+    finally { speedPending = false; }
+  }
+  function syncSpeed(enabled) {
+    if (enabled && !speedTimer) {
+      speedTimer = setInterval(pollSpeed, 60000);
+      pollSpeed();
+    } else if (!enabled && speedTimer) {
+      clearInterval(speedTimer);
+      speedTimer = undefined;
+    }
+  }
+  pollIncidents();
+  setInterval(pollIncidents, 60000);
+  setTimeout(() => syncSpeed(app.layerEnabled("traffic") && app.replay.at() == null), 2500);
   return {
     drawReplay,
+    syncSpeed,
     incidents: () => live?.features.length,
     unavailable: () => failed && !live,
   };

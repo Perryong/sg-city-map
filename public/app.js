@@ -22,10 +22,17 @@ import { showCard, hideCard, updateCard, isOpen, esc, onCardOpen, cardSel } from
 // A failed registration must not stop the map. The page still loads without the worker.
 if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
 
+const savedView = readView(location.hash.slice(1));
+const layerBoxes = [...document.querySelectorAll("[data-group]")];
+const layerEnabled = (group) => layerBoxes.some((box) => box.dataset.group === group && box.checked);
+if (savedView.on) for (const box of layerBoxes) box.checked = savedView.on.includes(box.dataset.group);
+const initialLatitude = Math.abs(savedView.lat) <= 90 ? savedView.lat : 1.2905;
+
 const map = new maplibregl.Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/liberty",
-  center: [103.8515, 1.2905], zoom: 14.2, pitch: 55, bearing: -25,
+  center: [savedView.lon ?? 103.8515, initialLatitude],
+  zoom: savedView.z ?? 14.2, pitch: savedView.p ?? 55, bearing: savedView.b ?? -25,
   minZoom: 3,   // low enough to follow a flight route to where it goes
   attributionControl: false,   // credits live in "About the data"; the footer keeps the OpenStreetMap notice its licence asks for
 });
@@ -43,7 +50,7 @@ map.getCanvas().setAttribute("aria-label", "Singapore map. Use the arrow keys to
 // (planes, then cameras, incidents, carparks, then trains, stations and stops), so one click never opens two cards.
 // Speed lines are not clickable, so a carpark under a line still opens.
 const handlers = [];
-const app = { groups: { buildings: ["building-3d"] }, onClick: (layer, fn, nearby) => handlers.push({ layer, fn, nearby }) };
+const app = { layerEnabled, groups: { buildings: ["building-3d"] }, onClick: (layer, fn, nearby) => handlers.push({ layer, fn, nearby }) };
 app.replay = initReplay((modeChanged) => {
   if (!document.getElementById("card").hidden) hideCard();
   if (modeChanged) {
@@ -319,7 +326,7 @@ const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging"]);
 const LIVE_LAYERS = new Set(["traffic-speed", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
 function applyToggles() {
   const replaying = app.replay.at() != null;
-  for (const box of document.querySelectorAll("[data-group]")) {
+  for (const box of layerBoxes) {
     const group = box.dataset.group;
     for (const id of app.groups[group] || []) {
       if (!map.getLayer(id)) continue;
@@ -328,6 +335,8 @@ function applyToggles() {
     }
   }
   app.evCharging?.sync();
+  app.traffic?.syncSpeed(layerEnabled("traffic") && !replaying);
+  app.bus?.syncVisibility();
   app.rail?.syncCrowding(replaying);
 }
 document.querySelector(".toggles").addEventListener("change", () => {
@@ -337,15 +346,13 @@ document.querySelector(".toggles").addEventListener("change", () => {
 });
 
 // ---- the address: the camera, the layers that are on, and the open card ----
-// Read before the map can move, so a link is still here when the first moveend arrives.
-const savedView = readView(location.hash.replace(/^#/, ""));
 let shareReady = false, moveTimer = 0;
 
 function currentView() {
   const c = map.getCenter();
   return {
     z: map.getZoom(), lat: c.lat, lon: c.lng, b: map.getBearing(), p: map.getPitch(),
-    on: [...document.querySelectorAll("[data-group]")].filter((box) => box.checked).map((box) => box.dataset.group),
+    on: layerBoxes.filter((box) => box.checked).map((box) => box.dataset.group),
     wx: [...document.querySelectorAll("#wx [data-wx]")].filter((p) => p.getAttribute("aria-pressed") === "true").map((p) => p.dataset.wx),
     sel: cardSel(),
   };
@@ -373,25 +380,10 @@ function openSel(sel) {
 }
 function restoreView(view) {
   const usable = view && Object.keys(view).length > 0;
-  if (usable) {
-    if (view.on) {
-      for (const box of document.querySelectorAll("[data-group]")) box.checked = view.on.includes(box.dataset.group);
-      applyToggles();
-    }
-    if (view.wx) {
-      const want = new Set(view.wx);
-      for (const pill of document.querySelectorAll("#wx [data-wx]")) pill.setAttribute("aria-pressed", want.has(pill.dataset.wx) ? "true" : "false");
-      app.weather?.applyPressed();
-    }
-    const cam = {};
-    if (view.lon != null || view.lat != null) {
-      const c = map.getCenter();
-      cam.center = [view.lon ?? c.lng, view.lat ?? c.lat];
-    }
-    if (view.z != null) cam.zoom = view.z;
-    if (view.b != null) cam.bearing = view.b;
-    if (view.p != null) cam.pitch = view.p;
-    if (Object.keys(cam).length) map.jumpTo(cam);
+  if (view?.wx) {
+    const want = new Set(view.wx);
+    for (const pill of document.querySelectorAll("#wx [data-wx]")) pill.setAttribute("aria-pressed", want.has(pill.dataset.wx) ? "true" : "false");
+    app.weather?.applyPressed();
   }
   shareReady = true;
   if (usable) openSel(view.sel);

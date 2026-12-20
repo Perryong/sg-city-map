@@ -134,7 +134,7 @@ export async function initBus(map, app, sprites) {
   // in view, drawn up to 20 s behind as it glides between reports)
   const CITY_ZOOM = 14;
   let cityId = 0, polling = false, lastPoll = 0, cityState = "";   // cityState: "" | "on" | "down"
-  const cityOn = () => map.getZoom() >= CITY_ZOOM && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none";
+  const cityOn = () => map.getZoom() >= CITY_ZOOM && app.layerEnabled("buses");
   async function pollCity() {
     if (polling) return;
     if (!cityOn()) { if (cityState) { forget("c:"); cityState = ""; drawLive(); } return; }
@@ -144,7 +144,13 @@ export async function initBus(map, app, sprites) {
       // the 150 stops nearest the middle of the view (a tilted view reaches far towards the horizon)
       const codes = Object.values(stops).filter((s) => b.contains([s.lon, s.lat])).map((s) => [s.code, metres(mid, [s.lon, s.lat])])
         .sort((x, y) => x[1] - y[1]).slice(0, 150).map((x) => x[0]).sort();
-      const [j, all] = await Promise.all([codes.length ? fetch("/api/arrivals?stops=" + codes.join(",")).then((r) => (r.ok ? r.json() : Promise.reject(r.status))) : { stops: {} }, routes().catch(() => null)]);
+      const [j, all] = await Promise.all(codes.length ? [
+        fetch("/api/arrivals?stops=" + codes.join(",")).then((r) => {
+          if (!r.ok) throw new Error(String(r.status));
+          return r.json();
+        }),
+        routes().catch(() => null),
+      ] : [{ stops: {} }, null]);
       if (!cityOn()) return;
       // one sighting per bus: the same service seen from several stops within 80 m is one bus
       const sightings = [];
@@ -181,11 +187,18 @@ export async function initBus(map, app, sprites) {
     const sec = frequencies?.[String(no)]?.[frequencyBand(now)];
     return typeof sec === "number" && sec > 0 ? sec : FALLBACK_HEADWAY;
   }
-  let fleet = [], simCount = 0, simAt = new Map();
-  routes().then((all) => {
-    fleet = all.features.map((f, i) => ({ no: f.properties.number, m: measure(f.geometry.coordinates), seed: i * 137 })).filter((r) => r.m.length > 500);
-    if (app.replay.at() != null) simTick(true);
-  }).catch(() => {});
+  let fleet, simCount = 0, simAt = new Map(), simDrawn = false;
+  let fleetRequestedAt = -Infinity, fleetPending = false;
+  function loadFleet() {
+    if (fleetPending || Date.now() - fleetRequestedAt < 20_000) return;
+    fleetPending = true;
+    fleetRequestedAt = Date.now();
+    routes().then((all) => {
+      fleet = all.features.map((f, i) => ({ no: f.properties.number, m: measure(f.geometry.coordinates), seed: i * 137 }))
+        .filter((r) => r.m.length > 500);
+      simTick(true);
+    }).catch(() => {}).finally(() => { fleetPending = false; });
+  }
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };   // 5:30 am to 12:30 am SGT
   function simTick(force = false) {
     if (!force && eased()) return;
@@ -193,8 +206,9 @@ export async function initBus(map, app, sprites) {
     const now = replayAt ?? Date.now(), t = now / 1000, out = [], at = new Map();
     // zoomed in, the real buses around the view take over. A followed simulated bus still has a position.
     const followSim = app.following?.()?.kind === "sim-bus";
-    const draw = fleet.length && running(now) && (replayAt != null || map.getZoom() < CITY_ZOOM) && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none";
-    if (fleet.length && running(now) && (draw || followSim)) {
+    const draw = (replayAt != null || map.getZoom() < CITY_ZOOM) && app.layerEnabled("buses");
+    if (!fleet && (draw || followSim)) loadFleet();
+    if (fleet?.length && running(now) && (draw || followSim)) {
       const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.1, padY = (b.getNorth() - b.getSouth()) * 0.1;
       const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY, near = map.getZoom() >= 13;
       if (draw) simCount = 0;
@@ -211,7 +225,8 @@ export async function initBus(map, app, sprites) {
       }
     } else simCount = 0;
     simAt = at;
-    map.getSource("bus-sim").setData(fc(out));
+    if (simDrawn || out.length) map.getSource("bus-sim").setData(fc(out));
+    simDrawn = out.length > 0;
   }
   setInterval(() => { if (app.replay.at() == null) simTick(); }, 200);
   map.on("moveend", () => { if (app.replay.at() != null) simTick(true); });
@@ -341,7 +356,15 @@ export async function initBus(map, app, sprites) {
     return null;
   };
   const release = (id) => { if (live.delete(String(id))) drawLive(); };
-  return { showStop, showService, nearby, search, where, release, count: () => live.size,
+  let wasEnabled = app.layerEnabled("buses");
+  function syncVisibility() {
+    const enabled = app.layerEnabled("buses");
+    if (enabled === wasEnabled) return;
+    wasEnabled = enabled;
+    pollCity();
+    simTick(true);
+  }
+  return { showStop, showService, nearby, search, where, release, syncVisibility, count: () => live.size,
     drawReplay: () => { simTick(true); drawLive(true); },
     headway: (no) => headwaySeconds(no, Date.now()),
     // the status line: real buses around the view zoomed in, the simulated fleet zoomed out

@@ -6,7 +6,7 @@ const SPEED = "https://datamall2.mytransport.sg/ltaodataservice/v4/TrafficSpeedB
 const INCIDENTS = "https://datamall2.mytransport.sg/ltaodataservice/TrafficIncidents";
 const TTL = 5 * 60 * 1000, PAGE = 500, MAX_PAGES = 60;
 
-let cache = null; // { t, body }
+const cache = new Map();
 
 async function lta(url) {
   const r = await fetch(url, {
@@ -37,21 +37,36 @@ async function speedRows() {
 
 const collection = (features) => ({ type: "FeatureCollection", features });
 
-async function build() {
-  const speeds = speedSegments(await speedRows());
-  const incidents = incidentPoints((await lta(INCIDENTS))?.value);
-  return {
-    speeds: collection(speeds.map((s) => ({
-      type: "Feature",
-      properties: { band: s.band, road: s.road },
-      geometry: { type: "LineString", coordinates: [s.start, s.end] },
-    }))),
-    incidents: collection(incidents.map((p) => ({
-      type: "Feature",
-      properties: { type: p.type, message: p.message },
-      geometry: { type: "Point", coordinates: [p.lon, p.lat] },
-    }))),
-  };
+const feeds = {
+  speeds: async () => collection(speedSegments(await speedRows()).map((s) => ({
+    type: "Feature",
+    properties: { band: s.band, road: s.road },
+    geometry: { type: "LineString", coordinates: [s.start, s.end] },
+  }))),
+  incidents: async () => collection(incidentPoints((await lta(INCIDENTS))?.value).map((p) => ({
+    type: "Feature",
+    properties: { type: p.type, message: p.message },
+    geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+  }))),
+};
+
+function load(part) {
+  const entry = cache.get(part);
+  if (entry?.until > Date.now()) return entry.body;
+  if (entry?.pending) return entry.pending;
+  const pending = feeds[part]().then((body) => {
+    cache.set(part, { body, until: Date.now() + TTL });
+    return body;
+  }).catch((error) => {
+    if (entry) {
+      cache.set(part, entry);
+      return entry.body;
+    }
+    cache.delete(part);
+    throw error;
+  });
+  cache.set(part, { pending });
+  return pending;
 }
 
 export default async function handler(req, res) {
@@ -61,14 +76,14 @@ export default async function handler(req, res) {
     res.setHeader("Cache-Control", cacheable ? "public, s-maxage=300, stale-while-revalidate=60" : "no-store");
     res.end(JSON.stringify(body));
   };
+  const part = new URL(req.url, "http://localhost").searchParams.get("part");
+  if (part !== null && !Object.hasOwn(feeds, part)) return send(400, { error: "Unknown traffic feed" });
   if (!process.env.LTA_KEY) return send(503, { error: "LTA_KEY not set" });
-  if (cache && Date.now() - cache.t < TTL) return send(200, cache.body, true);
   try {
-    const body = await build();
-    cache = { t: Date.now(), body };
+    const parts = part === null ? Object.keys(feeds) : [part];
+    const body = Object.fromEntries(await Promise.all(parts.map(async (name) => [name, await load(name)])));
     send(200, body, true);
   } catch {
-    if (cache) return send(200, cache.body, true);
     send(502, { error: "LTA unavailable" });
   }
 }
