@@ -83,3 +83,16 @@ test("crowding retries after denied or malformed responses and accepts a valid e
   assert.equal(empty.status, 200);
   assert.deepEqual(empty.body, { line: "CEL", stations: {} });
 });
+
+test("interchange crowding reports each platform and expires after the next interval", async () => {
+  const { crowdPlatforms, crowdReadings } = await import("../public/station-crowding.js");
+  const platforms = crowdPlatforms({ name: "Outram Park", lines: ["EWL", "NEL"], codes: ["EW16", "NE3"] });
+  const startsAt = Date.parse("2026-12-20T12:00:00+08:00");
+  const endsAt = startsAt + 600_000;
+  const data = new Map([
+    ["EWL", { EW16: { level: "light", startsAt, endsAt } }],
+    ["NEL", { NE3: { level: "crowded", startsAt, endsAt } }],
+  ]);
+  assert.deepEqual(crowdReadings(platforms, data, endsAt + 60_000).map(({ reading }) => reading?.level), ["light", "crowded"]);
+  assert.deepEqual(crowdReadings(platforms, data, endsAt + 600_000).map(({ reading }) => reading), [null, null]);
+});
