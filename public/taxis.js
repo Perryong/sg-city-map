@@ -40,7 +40,7 @@ export function initTaxis(map, app, sprites) {
     app.groups.taxis.push("taxi-dot-still", "taxi-car");
   }
 
-  let snap = null, drawn = null, failed = false;   // snap = { points, bearings, from, t0 }; drawn stays null until a fetch has been drawn
+  let snap = null, failed = false, drawnReplay;
   const motion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
   let reduced = !!motion?.matches;
   motion?.addEventListener("change", () => { reduced = motion.matches; draw(); });
@@ -51,8 +51,8 @@ export function initTaxis(map, app, sprites) {
   function gliding() {
     return !reduced && cars && map.getZoom() >= CAR_ZOOM && snap?.moving && Date.now() - snap.t0 < GLIDE_MS;
   }
-  function draw() {
-    if (!snap || eased()) return;
+  function draw(force = false) {
+    if (!snap || app.replay.at() != null || (!force && eased())) return;
     const near = cars && map.getZoom() >= CAR_ZOOM, view = near && map.getBounds(), slide = gliding();
     const t = slide ? (Date.now() - snap.t0) / GLIDE_MS : 1;
     map.getSource("taxis").setData(fc(snap.points.map((to, i) => {
@@ -68,16 +68,39 @@ export function initTaxis(map, app, sprites) {
     })));
     if (slide && !glideTimer) glideTimer = setTimeout(() => { glideTimer = 0; draw(); }, 100);
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
-  onActivity(draw);
+  function drawReplay() {
+    if (app.replay.at() == null) {
+      drawnReplay = undefined;
+      draw(true);
+      return;
+    }
+    const frame = app.replay.frame("taxis");
+    if (frame === drawnReplay) return;
+    drawnReplay = frame;
+    const coords = frame?.data, features = [];
+    for (let i = 0; i < (coords?.length ?? 0); i += 2) {
+      features.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [coords[i], coords[i + 1]] } });
+    }
+    map.getSource("taxis").setData(fc(features));
+  }
+  drawReplay();
+  onActivity(() => draw());
   async function poll() {
     try {
-      const r = await fetch(FEED);
+      const r = await fetch(FEED, { signal: AbortSignal.timeout(25_000) });
       if (!r.ok) throw new Error(r.status);
-      const { points } = taxiPositions(await r.json());
+      const json = await r.json();
+      if (!Array.isArray(json?.features) || !json.features.some((f) =>
+        f?.geometry?.type === "MultiPoint" && Array.isArray(f.geometry.coordinates))) throw new Error("bad taxi payload");
+      const { points } = taxiPositions(json);
       const from = taxiGlideFrom(snap?.points, points);
-      snap = { points, bearings: taxiHeadings(snap, points), from, moving: from.some(Boolean), t0: Date.now() };
-      drawn = points.length;
+      const at = Date.now();
+      snap = { points, bearings: taxiHeadings(snap, points), from, moving: from.some(Boolean), t0: at };
+      app.replay.capture("taxis", at, () => {
+        const coords = new Float64Array(points.length * 2);
+        points.forEach((point, i) => coords.set(point, i * 2));
+        return coords;
+      });
       failed = false;
       draw();
     } catch { failed = true; }   // keep the last positions and bearings; do not clear the source
@@ -91,10 +114,11 @@ export function initTaxis(map, app, sprites) {
       queued = true;
       requestAnimationFrame(() => { queued = false; draw(); });
     });
-    map.on("zoomend", draw);   // crossing CAR_ZOOM adds or drops the car properties
+    map.on("zoomend", () => draw());   // crossing CAR_ZOOM adds or drops the car properties
   }
   return {
-    count: () => drawn,
-    unavailable: () => failed && drawn == null,
+    drawReplay,
+    count: () => snap?.points.length,
+    unavailable: () => failed && !snap,
   };
 }

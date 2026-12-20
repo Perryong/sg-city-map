@@ -96,8 +96,8 @@ export async function initBus(map, app, sprites) {
     }
     return lines.get(k);
   }
-  const drawLive = () => {
-    if (eased()) return;
+  const drawLive = (force = false) => {
+    if (app.replay.at() != null || (!force && eased())) return;
     map.getSource("bus-live").setData(fc([...live.entries()].map(([id, b]) => {
       const [w0, w1] = way(b), p = map.project(w0), q = map.project(w1);
       const { frame, rot } = screenSprite(q.x - p.x, q.y - p.y);
@@ -184,14 +184,16 @@ export async function initBus(map, app, sprites) {
   let fleet = [], simCount = 0, simAt = new Map();
   routes().then((all) => {
     fleet = all.features.map((f, i) => ({ no: f.properties.number, m: measure(f.geometry.coordinates), seed: i * 137 })).filter((r) => r.m.length > 500);
+    if (app.replay.at() != null) simTick(true);
   }).catch(() => {});
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };   // 5:30 am to 12:30 am SGT
-  function simTick() {
-    if (eased()) return;
-    const now = Date.now(), t = now / 1000, out = [], at = new Map();
+  function simTick(force = false) {
+    if (!force && eased()) return;
+    const replayAt = app.replay.at();
+    const now = replayAt ?? Date.now(), t = now / 1000, out = [], at = new Map();
     // zoomed in, the real buses around the view take over. A followed simulated bus still has a position.
     const followSim = app.following?.()?.kind === "sim-bus";
-    const draw = fleet.length && running(now) && map.getZoom() < CITY_ZOOM && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none";
+    const draw = fleet.length && running(now) && (replayAt != null || map.getZoom() < CITY_ZOOM) && map.getLayoutProperty("bus-sim-dot", "visibility") !== "none";
     if (fleet.length && running(now) && (draw || followSim)) {
       const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.1, padY = (b.getNorth() - b.getSouth()) * 0.1;
       const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY, near = map.getZoom() >= 13;
@@ -211,19 +213,21 @@ export async function initBus(map, app, sprites) {
     simAt = at;
     map.getSource("bus-sim").setData(fc(out));
   }
-  setInterval(simTick, 200);
+  setInterval(() => { if (app.replay.at() == null) simTick(); }, 200);
+  map.on("moveend", () => { if (app.replay.at() != null) simTick(true); });
 
   // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
   const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
   const when = (a) => { const m = mins(a); return m === "" ? "–" : m === 0 ? "<b>Arriving</b>" : `${m} min`; };
   function showStop(code, opts) {
     const s = stops[code]; if (!s) return false;
+    const replaying = app.replay.at() != null;
     let timer = 0, alive = true;
     showCard(`<h2>${esc(s.name)}</h2>
       <button id="stop-favourite" type="button" aria-label="Favourite bus stop" title="Favourite bus stop"></button>
       <p class="sub">Bus stop ${s.code} · ${esc(s.road)}</p>
       <p id="favourite-note" class="sub" role="status" hidden></p>
-      <div id="stop-arrivals"><p class="sub">Loading arrivals…</p></div>`,
+      <div id="stop-arrivals"><p class="sub">${replaying ? "Live arrivals are available in Now." : "Loading arrivals…"}</p></div>`,
       () => { alive = false; clearTimeout(timer); clearLive(); }, { kind: "stop", id: String(code) });
     const arrivals = document.getElementById("stop-arrivals");
     bindStar(document.getElementById("stop-favourite"), document.getElementById("favourite-note"), s.code);
@@ -252,7 +256,7 @@ export async function initBus(map, app, sprites) {
       } catch { if (alive) refreshCardContent(arrivals, `<p class="sub">Arrivals are unavailable right now.</p>`); }
       if (alive) timer = setTimeout(refresh, 20000);
     }
-    refresh();
+    if (!replaying) refresh();
     if (opts?.place !== false) map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
     return true;
   }
@@ -277,9 +281,9 @@ export async function initBus(map, app, sprites) {
   async function showService(no, bus, opts) {
     const svc = services[no]; if (!svc) return false;
     const counts = svc.routes.map((r) => `${r.length} stops`).join(" · ");
-    const follow = bus?.id ? followButton(bus.kind, bus.id) : "";
+    const follow = bus?.id && app.replay.at() == null ? followButton(bus.kind, bus.id) : "";
     const loadLabel = bus?.kind === "live-bus" ? busLoad(live.get(String(bus.id))?.load).label : "";
-    const head = `<div class="svc-head"><span class="badge" aria-hidden="true">${esc(no)}</span><div><h2><span class="sr-only">Bus ${esc(no)}, </span>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>${follow}${loadLabel ? `<p class="sub">${esc(loadLabel)}</p>` : ""}`;
+    const head = `<div class="svc-head"><span class="badge" aria-hidden="true">${esc(no)}</span><div><h2><span class="sr-only">Bus ${esc(no)}, </span>${esc(svc.name)}</h2><p class="sub">${svc.routes.length} route${svc.routes.length > 1 ? "s" : ""} · ${counts}</p></div></div>${follow}${bus?.kind === "sim-bus" ? '<p class="sub">Simulated bus</p>' : ""}${loadLabel ? `<p class="sub">${esc(loadLabel)}</p>` : ""}`;
     // fade the MRT while a bus route is up, so the route reads first (railOpacity is the style's own, saved at start)
     if (railOpacity !== undefined) map.setPaintProperty("rail-line", "line-opacity", 0.25);
     const id = showCard(`${head}<div class="card-details"><p class="sub">Loading route…</p></div>`, () => {
@@ -337,7 +341,9 @@ export async function initBus(map, app, sprites) {
     return null;
   };
   const release = (id) => { if (live.delete(String(id))) drawLive(); };
-  return { showStop, showService, nearby, search, where, release, count: () => live.size, headway: (no) => headwaySeconds(no, Date.now()),
+  return { showStop, showService, nearby, search, where, release, count: () => live.size,
+    drawReplay: () => { simTick(true); drawLive(true); },
+    headway: (no) => headwaySeconds(no, Date.now()),
     // the status line: real buses around the view zoomed in, the simulated fleet zoomed out
     status: () => (cityState === "on" ? `${cityCount()} live buses in view` : cityState === "down" ? "live buses unavailable" : cityOn() ? "finding live buses…" : `${simCount} buses (simulated)`), suggestions: Object.keys(services).map((n) => "Bus " + n) };
 }

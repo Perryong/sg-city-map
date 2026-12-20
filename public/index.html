@@ -57,11 +57,23 @@
   <div id="map"></div>
   <details id="lines"><summary>Rail lines</summary><section id="legend" aria-label="Rail lines"></section></details>
 
-  <div id="timeline" role="group" aria-label="Weather timeline">
-    <button id="wx-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg></button>
-    <span id="wx-when">Now</span>
-    <input id="wx-time" type="range" min="0" value="12" aria-label="Moment to show">
-    <span class="sub">3 h ago to now</span>
+  <div id="time-controls">
+    <div id="timeline" role="group" aria-label="Weather timeline">
+      <button id="wx-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg></button>
+      <span id="wx-when">Now</span>
+      <input id="wx-time" type="range" min="0" value="12" aria-label="Moment to show">
+      <span class="sub">3 h ago to now</span>
+    </div>
+    <div id="replay" role="group" aria-label="Vehicle replay timeline" hidden>
+      <div class="replay-slider">
+        <span id="replay-when">Now</span>
+        <input id="replay-time" type="range" aria-label="Vehicle replay time" aria-describedby="replay-scope">
+        <button type="button" id="replay-now" disabled>Now</button>
+      </div>
+      <div id="replay-scope">Last hour of vehicle data captured in this tab. Weather has its own timeline.</div>
+      <div id="replay-gap" role="status"></div>
+    </div>
+    <button type="button" id="replay-toggle" aria-expanded="false" aria-controls="replay">Vehicle replay</button>
   </div>
 
   <section id="card" aria-labelledby="card-heading" hidden>

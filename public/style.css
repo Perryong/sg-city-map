@@ -43,8 +43,8 @@ html, body { margin: 0; height: 100%; background: var(--paper); }
 #favourite-stops strong { overflow: hidden; text-overflow: ellipsis; }
 #favourite-stops span { color: var(--muted); font-variant-numeric: tabular-nums; }
 body:has(#favourite-stops:not([hidden])) { --favourites-offset: 54px; }
-body:has(#train-alert:not([hidden])) { --train-alert-offset: 40px; }
-body:has(#train-alert:not([hidden])) #wx { margin-top: 40px; }
+body:not(.replaying):has(#train-alert:not([hidden])) { --train-alert-offset: 40px; }
+body:not(.replaying):has(#train-alert:not([hidden])) #wx { margin-top: 40px; }
 .brand { flex: none; margin: 0; white-space: nowrap; font-size: 16px; letter-spacing: .02em; }
 .brand::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
 #search { position: relative; flex: none; width: 300px; }
@@ -170,17 +170,33 @@ button.follow[aria-pressed="true"]:hover { background: #3a3631; }
 .scale { display: grid; gap: 3px; }
 .scale .ramp { height: 8px; border-radius: 4px; }
 .scale .ends { display: flex; justify-content: space-between; color: var(--muted); }
-#timeline {
+#time-controls {
   position: fixed; bottom: 42px; left: 50%; transform: translateX(-50%); width: min(620px, calc(100vw - 20px));
-  display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; background: var(--paper);
+  display: flex; align-items: flex-start; gap: 8px; padding: 6px; background: var(--paper);
   border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow);
 }
-#timeline[hidden] { display: none; }
+#time-controls:has(#timeline[hidden]):not(.vehicle-controls) { width: max-content; }
+#timeline, #replay { flex: 1; min-width: 0; }
+#timeline, .replay-slider { display: flex; align-items: center; gap: 8px; }
+#timeline[hidden], .vehicle-controls #timeline, #replay[hidden] { display: none; }
 #wx-play { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; }
 #wx-play:hover { background: #b8260e; }
 #wx-when { flex: 0 1 auto; min-width: 112px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #wx-time { flex: 1; min-width: 60px; accent-color: var(--accent); }
 #timeline .sub { flex: none; color: var(--muted); font-size: 12px; }
+#replay { padding-left: 8px; }
+#replay-when { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+#replay-time { flex: 1; min-width: 40px; accent-color: var(--accent); }
+#replay-now, #replay-toggle {
+  flex: none; min-height: 36px; padding: 0 10px; border: 1px solid var(--line);
+  border-radius: 18px; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
+}
+#replay-now:not(:disabled):hover, #replay-toggle:hover { background: #efe8da; }
+#replay-now:disabled { opacity: 0.55; cursor: default; }
+#replay-scope, #replay-gap { margin: 3px 0; color: var(--muted); font-size: 12px; }
+#replay-gap:empty, .replaying #train-alert, .replaying #favourite-stops span,
+.replaying #ev-status, .replaying #clock, .replaying #weather, .replaying #counts { display: none; }
+body:has(.vehicle-controls) .maplibregl-ctrl-bottom-right { bottom: calc(150px + env(safe-area-inset-bottom)); }
 
 @media (max-width: 640px) {
   /* search and one Layers button. The pills open underneath, so nothing sits off the edge of the screen. */
@@ -210,8 +226,8 @@ button.follow[aria-pressed="true"]:hover { background: #3a3631; }
   .status #counts { display: none; }   /* no room on a phone; the weather keeps what space is left */
   .status #weather { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .status .osm, .status #about-btn { flex-shrink: 0; }
-  #timeline { bottom: calc(44px + env(safe-area-inset-bottom)); }
-  body:has(#card:not([hidden])) #timeline { display: none; }
+  #time-controls { bottom: calc(44px + env(safe-area-inset-bottom)); }
+  body:has(#card:not([hidden])) #time-controls { display: none; }
   .maplibregl-ctrl-bottom-right { bottom: calc(88px + env(safe-area-inset-bottom)); }
   body:has(#card:not([hidden])) .maplibregl-ctrl-bottom-right { bottom: auto; top: 72px; }
   body:has(#card:not([hidden])):has(#favourite-stops:not([hidden])) .maplibregl-ctrl-bottom-right {
