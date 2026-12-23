@@ -37,6 +37,20 @@ async function speedRows() {
 
 const collection = (features) => ({ type: "FeatureCollection", features });
 
+function speedBands(speeds) {
+  // The map paints by band. Group separate lines with the same band without joining their endpoints.
+  const bands = new Map();
+  for (const { properties: { band }, geometry: { coordinates } } of speeds.features) {
+    if (!bands.has(band)) bands.set(band, []);
+    bands.get(band).push(coordinates);
+  }
+  return collection(Array.from(bands, ([band, coordinates]) => ({
+    type: "Feature",
+    properties: { band },
+    geometry: { type: "MultiLineString", coordinates },
+  })));
+}
+
 const feeds = {
   speeds: async () => collection(speedSegments(await speedRows()).map((s) => ({
     type: "Feature",
@@ -76,12 +90,14 @@ export default async function handler(req, res) {
     res.setHeader("Cache-Control", cacheable ? "public, s-maxage=300, stale-while-revalidate=60" : "no-store");
     res.end(JSON.stringify(body));
   };
-  const part = new URL(req.url, "http://localhost").searchParams.get("part");
+  const params = new URL(req.url, "http://localhost").searchParams;
+  const part = params.get("part");
   if (part !== null && !Object.hasOwn(feeds, part)) return send(400, { error: "Unknown traffic feed" });
   if (!process.env.LTA_KEY) return send(503, { error: "LTA_KEY not set" });
   try {
     const parts = part === null ? Object.keys(feeds) : [part];
     const body = Object.fromEntries(await Promise.all(parts.map(async (name) => [name, await load(name)])));
+    if (part === "speeds" && params.get("format") === "bands") body.speeds = speedBands(body.speeds);
     send(200, body, true);
   } catch {
     send(502, { error: "LTA unavailable" });
