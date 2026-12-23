@@ -63,7 +63,9 @@ export function hideCard() {
   const restoreFocus = card.contains(document.activeElement);
   card.hidden = true; current++; const f = onClose; onClose = null; currentSel = null; f?.(); opened?.(false);
   if (restoreFocus) {
+    const layers = document.getElementById("layers-btn");
     if (opener?.getClientRects().length && opener !== document.body) opener.focus({ preventScroll: true });
+    else if (opener?.closest("#layer-panel") && layers?.getClientRects().length) layers.focus({ preventScroll: true });
     else document.querySelector(".maplibregl-canvas")?.focus({ preventScroll: true });
   }
   opener = null;

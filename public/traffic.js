@@ -58,7 +58,8 @@ export function initTraffic(map, app) {
     source.setData(data);
   }
   async function fetchPart(part) {
-    const response = await fetch(`/api/traffic?part=${part}`, { signal: AbortSignal.timeout(25_000) });
+    const query = part === "speeds" ? "speeds&format=bands" : part;
+    const response = await fetch(`/api/traffic?part=${query}`, { signal: AbortSignal.timeout(25_000) });
     if (!response.ok) throw new Error(String(response.status));
     const data = (await response.json())[part];
     if (data?.type !== "FeatureCollection" || !Array.isArray(data.features)) throw new Error("Bad traffic feed");

@@ -34,9 +34,10 @@ export async function initBus(map, app, sprites) {
   const [services, raw] = await Promise.all(["services.min.json", "stops.min.json"].map((f) => fetch(DATA + f).then((r) => r.json())));
   const stops = Object.fromEntries(Object.entries(raw).map(([code, [lon, lat, name, road]]) => [code, { code, lon, lat, name, road }]));
   const bindStar = initFavouriteStops(stops);
-  let routesP = null;   // 7 MB of route shapes, fetched the first time a route is asked for
+  let routesP = null, routeShapes = null;   // 7 MB of route shapes, fetched the first time a route is asked for
   // a failed download is forgotten, so the next service asked for tries again
-  const routes = () => (routesP ||= fetch(DATA + "routes.min.geojson").then((r) => r.json()).catch((e) => { routesP = null; throw e; }));
+  const routes = () => (routesP ||= fetch(DATA + "routes.min.geojson").then((r) => r.json())
+    .then((data) => (routeShapes = data)).catch((e) => { routesP = null; throw e; }));
 
   map.addSource("bus-stops", { type: "geojson", data: fc(Object.values(stops).map((s) => pt([s.lon, s.lat], { code: s.code, name: s.name }))) });
   map.addSource("bus-route", { type: "geojson", data: fc([]) });
@@ -144,13 +145,12 @@ export async function initBus(map, app, sprites) {
       // the 150 stops nearest the middle of the view (a tilted view reaches far towards the horizon)
       const codes = Object.values(stops).filter((s) => b.contains([s.lon, s.lat])).map((s) => [s.code, metres(mid, [s.lon, s.lat])])
         .sort((x, y) => x[1] - y[1]).slice(0, 150).map((x) => x[0]).sort();
-      const [j, all] = await Promise.all(codes.length ? [
-        fetch("/api/arrivals?stops=" + codes.join(",")).then((r) => {
+      const j = codes.length
+        ? await fetch("/api/arrivals?stops=" + codes.join(",")).then((r) => {
           if (!r.ok) throw new Error(String(r.status));
           return r.json();
-        }),
-        routes().catch(() => null),
-      ] : [{ stops: {} }, null]);
+        })
+        : { stops: {} };
       if (!cityOn()) return;
       // one sighting per bus: the same service seen from several stops within 80 m is one bus
       const sightings = [];
@@ -165,12 +165,14 @@ export async function initBus(map, app, sprites) {
         for (const k of free) { const x = live.get(k); if (x.no !== t.no) continue; const d = metres(at(x), t.p); if (d < bd) { bd = d; best = k; } }
         const key = best || "c:" + ++cityId;
         free.delete(key);
-        place(key, t.no, t.code, t.p, all, 20000, t.load);
+        place(key, t.no, t.code, t.p, routeShapes, 20000, t.load);
       }
       // reported by no stop for 45 s: it has finished its trip or left the view
       for (const k of free) if (Date.now() - live.get(k).seen > 45000) live.delete(k);
       cityState = "on";
       drawLive();
+      // First sightings can point toward the stop. Later updates use the loaded shapes to follow the road.
+      if (sightings.length && !routeShapes) routes().catch(() => {});
     } catch { cityState = "down"; } finally { polling = false; }
   }
   setInterval(pollCity, 20000); pollCity();

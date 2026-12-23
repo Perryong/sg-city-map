@@ -6,6 +6,7 @@ import { initPlanes } from "./planes.js";
 import { initCameras } from "./cameras.js";
 import { initTaxis } from "./taxis.js";
 import { initTraffic } from "./traffic.js";
+import { initTravelTimes } from "./travel-times.js";
 import { initCarparks } from "./carparks.js";
 import { initEvCharging } from "./ev-charging.js";
 import { initWeather } from "./weather.js";
@@ -324,6 +325,7 @@ map.on("load", async () => {
 // ---- layer switches ----
 const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging"]);
 const LIVE_LAYERS = new Set(["traffic-speed", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
+const syncTravelTimes = initTravelTimes();
 function applyToggles() {
   const replaying = app.replay.at() != null;
   for (const box of layerBoxes) {
@@ -335,6 +337,7 @@ function applyToggles() {
     }
   }
   app.evCharging?.sync();
+  syncTravelTimes(layerEnabled("traffic") && !replaying);
   app.traffic?.syncSpeed(layerEnabled("traffic") && !replaying);
   app.bus?.syncVisibility();
   app.rail?.syncCrowding(replaying);
