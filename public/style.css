@@ -76,6 +76,11 @@ body:not(.replaying):has(#train-alert:not([hidden])) #wx { margin-top: 40px; }
 .toggles label:hover { background: #efe8da; }
 .toggles label:has(input:checked) { background: var(--ink); border-color: var(--ink); color: #fff; }
 .toggles label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggles .travel-times {
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid currentColor;
+  border-radius: 999px; padding: 0 9px; cursor: pointer;
+}
+#travel-direction { display: block; max-width: 100%; margin: 4px 0 12px; font: inherit; }
 .toggles input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 #ev-status {
   position: absolute; top: calc(100% + 12px); right: 0; padding: 4px 8px; border-radius: 8px;
