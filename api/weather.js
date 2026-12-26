@@ -1,11 +1,15 @@
-// /api/weather?path=<endpoint>[?query]: NEA readings from data.gov.sg, cached at Vercel's edge so every visitor
+// /api/weather?path=<endpoint>[?query]: NEA readings from data.gov.sg and PUB flood alerts via LTA DataMall.
+// Responses are cached at Vercel's edge so every visitor
 // shares one copy instead of each browser spending data.gov.sg's per-client rate limit.
+import floodAlerts from "../lib/flood-alerts.js";
+
 const API = "https://api-open.data.gov.sg/v2/real-time/api/";
 const ALLOWED = /^(wind-speed|wind-direction|air-temperature|relative-humidity|psi|pm25|uv|weather-radar-images\/70km)(\?[\w=&%:.\-]*)?$/;
 const LIGHTNING = "weather?api=lightning";
 
 export default async function handler(req, res) {
   const path = new URL(req.url, "http://x").searchParams.get("path") || "";
+  if (path === "pub-flood-alerts") return floodAlerts(req, res);
   res.setHeader("Content-Type", "application/json");
   if (path !== LIGHTNING && path !== "two-hr-forecast" && !ALLOWED.test(path)) {
     res.statusCode = 400; return res.end('{"error":"unknown path"}');

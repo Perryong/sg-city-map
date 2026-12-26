@@ -18,6 +18,7 @@ const SHELL = [
   "/erp.js",
   "/ev-charging.js",
   "/favourite-stops.js",
+  "/flood-alerts.js",
   "/follow.js",
   "/geo.js",
   "/near.js",
