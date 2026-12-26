@@ -2,6 +2,8 @@
 // function in deployment; server.mjs serves the same handler locally. Each warm instance asks upstream at most once
 // per 5 s, and the CDN keeps a response for 5 s, so the feeds see about one request per 5 s however many watch.
 // 1.35N 103.85E, 120 nm: Changi and Seletar approaches, the Strait, Johor and the Riau islands
+import ships from "../lib/ships.js";
+
 const FEEDS = ["https://api.adsb.lol/v2/point/1.35/103.85/120", "https://opendata.adsb.fi/api/v2/lat/1.35/lon/103.85/dist/120"];
 
 let planes = { t: 0, body: null, pending: null };
@@ -26,6 +28,7 @@ export async function getPlanes() {
 }
 
 export default async function handler(req, res) {
+  if (new URL(req.url, "http://localhost").searchParams.get("feed") === "ships") return ships(req, res);
   const body = await getPlanes();
   res.statusCode = body ? 200 : 502;
   res.setHeader("Content-Type", "application/json");

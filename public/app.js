@@ -3,6 +3,7 @@
 import { initRail } from "./rail.js";
 import { initBus } from "./bus.js";
 import { initPlanes } from "./planes.js";
+import { initShips } from "./ships.js";
 import { initCameras } from "./cameras.js";
 import { initTaxis } from "./taxis.js";
 import { initTraffic } from "./traffic.js";
@@ -24,6 +25,13 @@ import { showCard, hideCard, updateCard, isOpen, esc, onCardOpen, cardSel } from
 if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 const savedView = readView(location.hash.slice(1));
+const header = document.getElementById("top"), railLegend = document.getElementById("lines");
+const panelSizes = new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--header-bottom", `${Math.ceil(header.getBoundingClientRect().bottom) + 8}px`);
+  document.documentElement.style.setProperty("--rail-panel-height", `${Math.ceil(railLegend.getBoundingClientRect().height)}px`);
+});
+panelSizes.observe(header);
+panelSizes.observe(railLegend);
 const layerBoxes = [...document.querySelectorAll("[data-group]")];
 const layerEnabled = (group) => layerBoxes.some((box) => box.dataset.group === group && box.checked);
 if (savedView.on) for (const box of layerBoxes) box.checked = savedView.on.includes(box.dataset.group);
@@ -79,7 +87,7 @@ map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "poin
 
 const nearbyBtn = document.getElementById("nearby-btn");
 nearbyBtn.addEventListener("click", () => {
-  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes", "Flood alerts"].map((name) => [name, new Map()]));
+  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes", "Ships", "Flood alerts"].map((name) => [name, new Map()]));
   const layers = handlers.filter(({ layer, nearby }) => nearby && visibleLayer(layer));
   const byLayer = new Map(layers.map((h) => [h.layer, h]));
   const features = layers.length ? map.queryRenderedFeatures({ layers: [...byLayer.keys()] }) : [];
@@ -315,6 +323,7 @@ map.on("load", async () => {
   }
   // after the speed lines move under the vehicles, so the glow stays under the dots and above those lines
   if (map.getLayer("taxi-heat") && map.getLayer("taxi-dot")) map.moveLayer("taxi-heat", "taxi-dot");
+  app.ships = initShips(map, app);
   app.weather?.raise();
   if (map.getLayer("place-pin")) map.moveLayer("place-pin");
   applyToggles();
@@ -323,7 +332,7 @@ map.on("load", async () => {
 });
 
 // ---- layer switches ----
-const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging"]);
+const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging", "ships"]);
 const LIVE_LAYERS = new Set(["traffic-speed", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
 const syncTravelTimes = initTravelTimes();
 function applyToggles() {
@@ -337,6 +346,7 @@ function applyToggles() {
     }
   }
   app.evCharging?.sync();
+  app.ships?.sync();
   syncTravelTimes(layerEnabled("traffic") && !replaying);
   app.traffic?.syncSpeed(layerEnabled("traffic") && !replaying);
   app.bus?.syncVisibility();
@@ -579,6 +589,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Train service alerts</b>: LTA DataMall, about every 90 seconds. The key stays on the server.</li>
     <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li>
     <li><b>EV charging</b> shows locations and availability reported by LTA DataMall’s EV Charging Points Batch, refreshed about every five minutes under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>.</li>
+    <li><b>Ships</b>: recent AIS positions around Singapore, via <a href="https://api-docs.facha.dev/">Facha’s API</a>. Arrows show course where available. Destinations come from the vessel’s AIS report.</li>
     <li><b>Flood alerts</b>: PUB via LTA DataMall. Live rain shows official alert locations. Markers show where alerts were issued.</li>
     <li><b>Places</b>: OpenStreetMap, via Nominatim. A search for an address, postcode or building stays on the server.</li></ul>
   <h3>Static</h3><ul>
