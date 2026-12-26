@@ -2,12 +2,15 @@
 // OneMap's search refused an unauthenticated call, so this is the geocoder the page can use.
 // The query is kept 60 s. A failed lookup is an empty list, not an error the page has to special-case.
 import { placeResults } from "../public/geo.js";
+import transitRoute from "../lib/transit-route.js";
 
 const TTL = 60 * 1000;
 const cache = new Map();
 
 export default async function handler(req, res) {
-  const q = (new URL(req.url, "http://x").searchParams.get("q") || "").trim();
+  const params = new URL(req.url, "http://x").searchParams;
+  if (params.get("route") === "1") return transitRoute(req, res);
+  const q = (params.get("q") || "").trim();
   const send = (body) => {
     res.statusCode = 200;
     res.setHeader("Content-Type", "application/json");

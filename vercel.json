@@ -4,6 +4,7 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "regions": ["sin1"],
+  "rewrites": [{ "source": "/api/route", "destination": "/api/places?route=1" }],
   "headers": [
     {
       "source": "/manifest.webmanifest",
