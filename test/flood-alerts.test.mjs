@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeFloodAlerts } from "../api/flood-alerts.js";
+import { activeFloodAlerts } from "../lib/flood-alerts.js";
 
 test("only current PUB alerts appear, and a newer cancellation removes its area's alert", () => {
   const now = Date.parse("2026-12-26T14:30:00+08:00");

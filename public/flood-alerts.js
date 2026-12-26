@@ -46,7 +46,7 @@ export function initFloodAlerts(map, app, changed) {
     const controller = new AbortController();
     request = controller;
     try {
-      const res = await fetch("/api/flood-alerts", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
+      const res = await fetch("/api/weather?path=pub-flood-alerts", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
       if (!res.ok) throw new Error("Flood alerts unavailable");
       const data = await res.json();
       if (data.type !== "FeatureCollection" || !Array.isArray(data.features)) throw new Error("Invalid flood alerts");
