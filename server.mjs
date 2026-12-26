@@ -6,6 +6,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import planes from "./api/planes.js";
+import ships from "./lib/ships.js";
 import arrivals from "./api/arrivals.js";
 import traffic from "./api/traffic.js";
 import travelTimes from "./api/travel-times.js";
@@ -29,6 +30,7 @@ http.createServer(async (req, res) => {
   try { path = decodeURIComponent(new URL(req.url, "http://x").pathname); }
   catch { res.writeHead(400); return res.end("bad request"); }   // a malformed %-escape must not take the server down
   if (path === "/api/planes") return planes(req, res);
+  if (path === "/api/ships") return ships(req, res);
   if (path === "/api/arrivals") return arrivals(req, res);
   if (path === "/api/traffic") return traffic(req, res);
   if (path === "/api/travel-times") return travelTimes(req, res);

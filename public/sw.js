@@ -27,6 +27,7 @@ const SHELL = [
   "/planes.js",
   "/rail.js",
   "/replay.js",
+  "/ships.js",
   "/sprites.js",
   "/station-crowding.js",
   "/taxis.js",
