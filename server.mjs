@@ -15,6 +15,7 @@ import alerts from "./api/alerts.js";
 import frequencies from "./api/frequencies.js";
 import places from "./api/places.js";
 import weather from "./api/weather.js";
+import floodAlerts from "./api/flood-alerts.js";
 import evCharging from "./api/ev-charging.js";
 import stationCrowding from "./api/station-crowding.js";
 
@@ -37,6 +38,7 @@ http.createServer(async (req, res) => {
   if (path === "/api/frequencies") return frequencies(req, res);
   if (path === "/api/places") return places(req, res);
   if (path === "/api/weather") return weather(req, res);
+  if (path === "/api/flood-alerts") return floodAlerts(req, res);
   if (path === "/api/ev-charging") return evCharging(req, res);
   if (path === "/api/station-crowding") return stationCrowding(req, res);
   const file = normalize(join(ROOT, path.endsWith("/") ? path + "index.html" : path));

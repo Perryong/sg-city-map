@@ -79,7 +79,7 @@ map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "poin
 
 const nearbyBtn = document.getElementById("nearby-btn");
 nearbyBtn.addEventListener("click", () => {
-  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes"].map((name) => [name, new Map()]));
+  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes", "Flood alerts"].map((name) => [name, new Map()]));
   const layers = handlers.filter(({ layer, nearby }) => nearby && visibleLayer(layer));
   const byLayer = new Map(layers.map((h) => [h.layer, h]));
   const features = layers.length ? map.queryRenderedFeatures({ layers: [...byLayer.keys()] }) : [];
@@ -579,6 +579,7 @@ document.getElementById("about-btn").addEventListener("click", () => showCard(`<
     <li><b>Train service alerts</b>: LTA DataMall, about every 90 seconds. The key stays on the server.</li>
     <li><b>Carparks</b>: LTA DataMall, updated about every minute. The colour is how many car lots are free. The key stays on the server.</li>
     <li><b>EV charging</b> shows locations and availability reported by LTA DataMall’s EV Charging Points Batch, refreshed about every five minutes under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence</a>.</li>
+    <li><b>Flood alerts</b>: PUB via LTA DataMall. Live rain shows official alert locations. Markers show where alerts were issued.</li>
     <li><b>Places</b>: OpenStreetMap, via Nominatim. A search for an address, postcode or building stays on the server.</li></ul>
   <h3>Static</h3><ul>
     <li><b>MRT and LRT lines and stations</b>: OpenStreetMap (ODbL), built with <code>tools/build-rail.mjs</code>.</li>

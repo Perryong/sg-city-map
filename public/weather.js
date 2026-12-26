@@ -5,6 +5,7 @@ import { idw, ramp, airReading, psiBand, rainStreak } from "./geo.js";
 import { showCard, updateCard, esc } from "./ui.js";
 import { eased, onActivity } from "./pace.js";
 import { currentForecast, FLASH_MS, mergeLightning, nearestForecast } from "./weather-observations.js";
+import { initFloodAlerts } from "./flood-alerts.js";
 
 const API = "/api/weather?path=";   // a cached proxy of data.gov.sg's real-time API
 const STEP = 15 * 60000, STEPS = 12;                       // the timeline: every 15 min back to 3 h ago, then now
@@ -399,6 +400,7 @@ export function initWeather(map, app) {
   const scaleHTML = (title, colours, lo, hi) => `<div class="scale"><b>${title}</b><span class="ramp" style="background:linear-gradient(to right,${colours.join(",")})"></span><span class="ends"><span>${lo}</span><span>${hi}</span></span></div>`;
   let airUv = null, airTimer = null, airGen = 0;
   const regionTitle = (name) => name.charAt(0).toUpperCase() + name.slice(1);
+  const floods = initFloodAlerts(map, app, paintLegend);
   function airFeatures(regions) {
     return fc(regions.map((r) => {
       const properties = { name: regionTitle(r.name), psi: r.psi, color: AIR_COLOR[psiBand(r.psi)] };
@@ -410,7 +412,8 @@ export function initWeather(map, app) {
     const s = (k, t) => scaleHTML(t, SCALE[k].stops.map(([, c]) => c), `${SCALE[k].stops[0][0]}`, `${SCALE[k].stops.at(-1)[0]} ${SCALE[k].unit}`);
     const uv = on.air && airUv != null ? `<div>UV ${airUv}</div>` : "";
     const strikes = on.rain && at === STEPS ? `<div><span aria-hidden="true" style="color:#a86400">●</span> <b>${LIGHTNING_LABEL}</b><br>${LIGHTNING_TIMING}</div>` : "";
-    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + strikes + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "") + uv;
+    const flood = on.rain && at === STEPS && floods.status();
+    legend.innerHTML = (on.rain ? scaleHTML("Rain", RAIN, "light", "heavy") : "") + strikes + (flood ? `<div>${flood}</div>` : "") + (on.wind ? s("wind", "Wind") : "") + (on.temp ? s("temp", "Temperature") : "") + (on.hum ? s("hum", "Humidity") : "") + uv;
     legend.hidden = !legend.innerHTML;
   }
   function applyPills() {
@@ -519,6 +522,7 @@ export function initWeather(map, app) {
   }
   function syncLightning() {
     const enabled = on.rain && at === STEPS && !document.hidden;
+    floods.sync(enabled);
     if (enabled === (lightningPoll !== null)) return;
     if (enabled) {
       lightningPoll = setInterval(refreshLightning, LIGHTNING_POLL_MS);
@@ -639,6 +643,7 @@ export function initWeather(map, app) {
     },
     raise() {
       for (const id of ["wx-temp", "wx-hum", "wx-wind", "air-label"]) map.moveLayer(id);
+      floods.raise();
       for (const id of ["wx-wind", "wx-temp", "wx-hum"]) app.onClick(id, showStation);
     },
     // The pills were set from a link. Read them, then run the same apply the clicks use.
