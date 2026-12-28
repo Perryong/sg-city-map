@@ -1,0 +1,81 @@
+{
+  "source": "© OpenStreetMap contributors",
+  "licence": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "method": "Approximate positions at unique road crossings or connecting expressway endpoints. Ways identify the source geometry.",
+  "starts": {
+    "AYE": {
+      "ALEXANDRA RD": {"coordinates":[103.801619,1.284021],"ways":[480749319,173166862]},
+      "AYE/MCE INTERCHANGE": {"coordinates":[103.849422,1.273236],"ways":[74607483,140564541]},
+      "BENOI RD": {"coordinates":[103.679062,1.322795],"ways":[44638509,1489461994]},
+      "CLEMENTI AVE 2": {"coordinates":[103.765978,1.3085],"ways":[479303937,243287872]},
+      "CLEMENTI RD": {"coordinates":[103.771129,1.304084],"ways":[479166369,745710929]},
+      "JALAN BOON LAY": {"coordinates":[103.710075,1.321415],"ways":[44638531,22885863]},
+      "JURONG TOWN HALL RD": {"coordinates":[103.745635,1.32329],"ways":[44628803,119941775]},
+      "LOWER DELTA RD": {"coordinates":[103.823608,1.278498],"ways":[480748366,22741873]},
+      "PIONEER CIRCUS": {"coordinates":[103.696939,1.322564],"ways":[44638514,173896296]},
+      "TUAS WEST RD": {"coordinates":[103.646594,1.338989],"ways":[44776069,635745283]}
+    },
+    "BKE": {
+      "BKE/SLE INTERCHANGE": {"coordinates":[103.771189,1.421502],"ways":[637696075,95840937]},
+      "WOODLANDS AVE 3": {"coordinates":[103.768821,1.431505],"ways":[75402222,481106834]},
+      "WOODLANDS CENTRE": {"coordinates":[103.768479,1.440768],"ways":[15770698,134996402]}
+    },
+    "CTE": {
+      "AMK AVE 1": {"coordinates":[103.85695,1.355565],"ways":[304816551,630160531]},
+      "AMK AVE 3": {"coordinates":[103.860811,1.369524],"ways":[406805623,632040001]},
+      "AMK AVE 5": {"coordinates":[103.858616,1.376478],"ways":[37523733,632145201]},
+      "BRADDELL RD": {"coordinates":[103.860424,1.343158],"ways":[847919210,635128067]},
+      "CLEMENCEAU AVE": {"coordinates":[103.843841,1.296207],"ways":[167648617,627704614]},
+      "CTE/PIE INTERCHANGE": {"coordinates":[103.862423,1.330502],"ways":[482108844,479176305]},
+      "HAVELOCK RD": {"coordinates":[103.841472,1.288506],"ways":[1385348546,173779736]},
+      "JALAN BUKIT MERAH": {"coordinates":[103.82898,1.279099],"ways":[45071010,23135745]},
+      "ORCHARD RD": {"coordinates":[103.843397,1.299892],"ways":[167648617,223868462]},
+      "OUTRAM RD": {"coordinates":[103.835947,1.283347],"ways":[45070994,480682745]},
+      "SLE/CTE INTERCHANGE": {"coordinates":[103.857883,1.39353],"ways":[649658312,649593391]},
+      "YIO CHU KANG": {"coordinates":[103.858214,1.391155],"ways":[349477648,176296686]}
+    },
+    "ECP": {
+      "ECP/KPE INTERCHANGE": {"coordinates":[103.876245,1.295343],"ways":[670121242,546398066]},
+      "FORT RD": {"coordinates":[103.885421,1.295882],"ways":[39477473,603138980]}
+    },
+    "KJE": {
+      "CHOA CHU KANG WAY": {"coordinates":[103.741478,1.386603],"ways":[480888443,530933331]},
+      "WOODLANDS RD": {"coordinates":[103.755225,1.388815],"ways":[133983834,516955278]}
+    },
+    "PIE": {
+      "ADAM RD": {"coordinates":[103.816469,1.332399],"ways":[479183220,16899819]},
+      "BEDOK NORTH AVENUE 3": {"coordinates":[103.933624,1.335378],"ways":[44957852,537926104]},
+      "BEDOK NORTH RD": {"coordinates":[103.91958,1.33252],"ways":[476354452,476354436]},
+      "BUKIT BATOK EAST AVE 3": {"coordinates":[103.7598,1.335481],"ways":[44819831,75406311]},
+      "JALAN BAHAR": {"coordinates":[103.697816,1.355113],"ways":[44786109,630396736]},
+      "JALAN EUNOS": {"coordinates":[103.905742,1.326226],"ways":[44957272,223671420]},
+      "JURONG TOWN HALL RD": {"coordinates":[103.737186,1.345922],"ways":[135957334,75046514]},
+      "JURONG WEST AVE 2": {"coordinates":[103.717455,1.356024],"ways":[44817065,223860461]},
+      "KIM KEAT LINK": {"coordinates":[103.855799,1.329019],"ways":[479178543,34127461]},
+      "PIE/CTE (CITY) INTERCHANGE": {"coordinates":[103.862423,1.330502],"ways":[479176305,482108844]},
+      "PIE/CTE INTERCHANGE": {"coordinates":[103.862423,1.330502],"ways":[479176305,482108844]},
+      "PIE/KPE INTERCHANGE": {"coordinates":[103.876345,1.320139],"ways":[159689660,633263628]},
+      "SIMEI AVE": {"coordinates":[103.946907,1.341437],"ways":[174049695,670378738]},
+      "TAMPINES ST 31": {"coordinates":[103.956643,1.349703],"ways":[49427032,744666725]},
+      "THOMSON RD": {"coordinates":[103.840834,1.328928],"ways":[44839216,481052182]},
+      "TOH GUAN RD": {"coordinates":[103.748827,1.341672],"ways":[479555646,22752658]},
+      "UPPER JURONG RD": {"coordinates":[103.674876,1.330946],"ways":[44776843,633575700]}
+    },
+    "SLE": {
+      "BKE/SLE INTERCHANGE": {"coordinates":[103.771189,1.421502],"ways":[95840937,637696075]},
+      "CTE/SLE INTERCHANGE": {"coordinates":[103.857883,1.39353],"ways":[649593391,649658312]},
+      "LENTOR AVE": {"coordinates":[103.833869,1.394376],"ways":[37583819,656751248]},
+      "UPPER THOMSON": {"coordinates":[103.818772,1.394276],"ways":[37583931,480654600]},
+      "WOODLANDS AVE 12": {"coordinates":[103.795089,1.42257],"ways":[37584630,637675019]},
+      "WOODLANDS AVE 2": {"coordinates":[103.786316,1.426373],"ways":[95841003,95840997]}
+    },
+    "TPE": {
+      "ELIAS ROAD": {"coordinates":[103.93963,1.371943],"ways":[472098011,817414422]},
+      "JALAN KAYU": {"coordinates":[103.872235,1.401197],"ways":[641305830,629319411]},
+      "LOYANG AVE": {"coordinates":[103.961167,1.360339],"ways":[32983733,478361828]},
+      "PASIR RIS DRIVE 12": {"coordinates":[103.931804,1.375741],"ways":[34408697,663697758]},
+      "PUNGGOL RD": {"coordinates":[103.903663,1.396919],"ways":[175015668,166721999]},
+      "TAMPINES AVE 7": {"coordinates":[103.961131,1.36013],"ways":[32983728,161591566]}
+    }
+  }
+}
