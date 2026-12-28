@@ -45,8 +45,9 @@ export function initTravelTimes(map, app) {
     for (const { road, toward, segments: rows } of data) for (const row of rows) {
       const position = starts[road]?.[row.from];
       if (!position) continue;
-      const key = `${road}|${row.from}`;
-      if (!next.has(key)) next.set(key, { name: row.from, road, position, rows: [] });
+      const name = position.name ?? row.from;
+      const key = `${road}|${name}`;
+      if (!next.has(key)) next.set(key, { name, road, position, rows: [] });
       next.get(key).rows.push({ ...row, toward });
     }
     stops = next;
