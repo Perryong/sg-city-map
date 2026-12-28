@@ -14,6 +14,7 @@ const SHELL = [
   "/carparks.js",
   "/data/camera-names.js",
   "/data/erp-gantries.json",
+  "/data/expressway-starts.json",
   "/erp-schedule.js",
   "/erp.js",
   "/ev-charging.js",

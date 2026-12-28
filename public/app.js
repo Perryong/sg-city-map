@@ -88,7 +88,7 @@ map.on("mousemove", (e) => { map.getCanvas().style.cursor = hit(e.point) ? "poin
 
 const nearbyBtn = document.getElementById("nearby-btn");
 nearbyBtn.addEventListener("click", () => {
-  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes", "Ships", "Flood alerts"].map((name) => [name, new Map()]));
+  const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes", "Ships", "Flood alerts", "Travel times"].map((name) => [name, new Map()]));
   const layers = handlers.filter(({ layer, nearby }) => nearby && visibleLayer(layer));
   const byLayer = new Map(layers.map((h) => [h.layer, h]));
   const features = layers.length ? map.queryRenderedFeatures({ layers: [...byLayer.keys()] }) : [];
@@ -325,6 +325,7 @@ map.on("load", async () => {
   // after the speed lines move under the vehicles, so the glow stays under the dots and above those lines
   if (map.getLayer("taxi-heat") && map.getLayer("taxi-dot")) map.moveLayer("taxi-heat", "taxi-dot");
   app.ships = initShips(map, app);
+  if (app.traffic) app.travelTimes = initTravelTimes(map, app);
   app.weather?.raise();
   if (map.getLayer("place-pin")) map.moveLayer("place-pin");
   initTransitRoute(map, {
@@ -349,8 +350,7 @@ map.on("load", async () => {
 
 // ---- layer switches ----
 const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging", "ships"]);
-const LIVE_LAYERS = new Set(["traffic-speed", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
-const syncTravelTimes = initTravelTimes();
+const LIVE_LAYERS = new Set(["traffic-speed", "expressway-travel-times", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
 function applyToggles() {
   const replaying = app.replay.at() != null;
   for (const box of layerBoxes) {
@@ -363,7 +363,7 @@ function applyToggles() {
   }
   app.evCharging?.sync();
   app.ships?.sync();
-  syncTravelTimes(layerEnabled("traffic") && !replaying);
+  app.travelTimes?.(layerEnabled("traffic") && !replaying);
   app.traffic?.syncSpeed(layerEnabled("traffic") && !replaying);
   app.bus?.syncVisibility();
   app.rail?.syncCrowding(replaying);
