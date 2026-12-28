@@ -13,12 +13,8 @@ function request(query) {
 }
 
 test("OneMap routes validate coordinates, retain transit modes and decode line geometry", async (t) => {
-  const previous = process.env.ONEMAP_ROUTING_TOKEN;
-  t.after(() => {
-    if (previous == null) delete process.env.ONEMAP_ROUTING_TOKEN;
-    else process.env.ONEMAP_ROUTING_TOKEN = previous;
-  });
-  delete process.env.ONEMAP_ROUTING_TOKEN;
+  const restore = clearCredentials();
+  t.after(restore);
   const query = "from=1.29,103.85&to=1.30,103.86";
   assert.equal((await request(query)).status, 503);
   assert.equal((await request("from=1.29,103.85&to=18,100")).status, 400);
@@ -47,4 +43,43 @@ test("OneMap routes validate coordinates, retain transit modes and decode line g
   assert.equal(res.body.legs[1].stop, "04167");
   mock.mock.mockImplementation(async () => Response.json({ plan: { itineraries: [] } }));
   assert.equal((await request(query)).status, 404);
+});
+
+function clearCredentials() {
+  const names = ["ONEMAP_EMAIL", "ONEMAP_EMAIL_PASSWORD", "ONEMAP_ROUTING_TOKEN"];
+  const saved = names.map((name) => [name, process.env[name]]);
+  for (const name of names) delete process.env[name];
+  return () => {
+    for (const [name, value] of saved) {
+      if (value == null) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+}
+
+test("concurrent routes share renewed authentication and retry a rejected token once", async (t) => {
+  t.after(clearCredentials());
+  process.env.ONEMAP_EMAIL = "example@example.com";
+  process.env.ONEMAP_EMAIL_PASSWORD = "test-password";
+  let authentications = 0;
+  const routeTokens = [];
+  t.mock.method(globalThis, "fetch", async (target, options) => {
+    const url = new URL(target);
+    if (url.pathname === "/api/auth/post/getToken") {
+      assert.equal(options.method, "POST");
+      assert.deepEqual(JSON.parse(options.body), { email: "example@example.com", password: "test-password" });
+      return Response.json({ access_token: `token-${++authentications}`, expiry_timestamp: String(Math.ceil(Date.now() / 1000) + 3600) });
+    }
+    const token = options.headers.Authorization;
+    routeTokens.push(token);
+    return token === "token-1" ? new Response(null, { status: 401 }) :
+      Response.json({ plan: { itineraries: [] } });
+  });
+  const query = "from=1.29,103.85&to=1.30,103.86";
+  const results = await Promise.all([request(query), request(query)]);
+  assert.deepEqual(results.map((res) => res.status), [404, 404]);
+  assert.deepEqual(routeTokens.sort(), ["token-1", "token-1", "token-2", "token-2"]);
+  assert.equal(authentications, 2);
+  assert.equal((await request(query)).status, 404);
+  assert.equal(authentications, 2);
 });

@@ -64,3 +64,7 @@ On Vercel (`vercel deploy --prod`): `vercel.json` serves `public/` as static fil
 function in Singapore (`sin1`); the CDN keeps each plane update for 5 s. `api/arrivals.js` (live buses), `api/traffic.js` (road speeds and incidents), `api/carparks.js` (free lots), `api/alerts.js` (train service alerts) and `api/frequencies.js` (simulated bus headways) need a free
 LTA DataMall key in the `LTA_KEY` environment variable: `vercel env add LTA_KEY production --sensitive` there, a
 `.env` file (`LTA_KEY=...`, gitignored) for `node server.mjs`. Live at https://sg-city-map.vercel.app.
+
+Transit directions use OneMap. Set `ONEMAP_EMAIL` and `ONEMAP_EMAIL_PASSWORD` as server-only environment
+variables for a registered OneMap account. The server renews the access token as needed. For a short test,
+set `ONEMAP_ROUTING_TOKEN` instead. OneMap tokens expire after three days.
