@@ -129,6 +129,13 @@ export function screenSprite(dx, dy, elev = 35, n = 16) {
   return { frame, rot: turn(want - shown[frame]) + 0 };   // + 0: no -0
 }
 
+// How far a tap at (x, y) from a vehicle's centre is from its body: a line `half` px each way along its heading (dx, dy).
+export function spriteDistance(x, y, dx, dy, half) {
+  const len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+  const t = Math.max(-half, Math.min(half, x * ux + y * uy));
+  return Math.hypot(x - t * ux, y - t * uy);
+}
+
 // A bus route's two directions side by side, like a line diagram: `a` in its travel order, `b` (the way back)
 // reversed so it runs the same way along the street. Stops across the road from each other (dist <= max) share a
 // row; a stop with no partner gets a row of its own, placed by whichever is nearer the row before.

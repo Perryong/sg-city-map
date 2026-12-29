@@ -5,9 +5,9 @@ import { isNight } from "./geo.js";
 const SHADE = "#061422", GLOW = "#ffe7a3", WALL = "#1c2838";
 // The night glow, in screen px. The plane is an SDF icon drawn at 0.45 (zoom 8) to 1 (zoom 14) of its size, and an SDF
 // halo only has about 6 px x that size to draw in: a fixed 4 px floods the icon's whole square when zoomed out.
-// (Train and bus sprites are not SDF, so they ignore the halo.)
+// (Bus sprites are not SDF, so they ignore the halo.)
 const GLOW_WIDTH = ["interpolate", ["linear"], ["zoom"], 8, 2, 14, 4];
-const HALO = ["rail-train-3d", "bus-sim-3d", "bus-live-3d", "plane"];
+const HALO = ["bus-sim-3d", "bus-live-3d", "plane"];
 const STROKE = ["rail-train", "bus-sim-dot", "bus-live-dot"];
 const WORLD = {
   type: "Feature",
