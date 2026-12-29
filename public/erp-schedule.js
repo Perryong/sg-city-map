@@ -3,8 +3,6 @@ const singapore = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 
-export const ERP_GANTRY_END = "2027-01-01";
-
 export function erpClock(now) {
   const fields = Object.fromEntries(singapore.formatToParts(now).map(({ type, value }) => [type, value]));
   return {
@@ -12,6 +10,11 @@ export function erpClock(now) {
     weekday: fields.weekday,
     minute: Number(fields.hour) * 60 + Number(fields.minute),
   };
+}
+
+// The table in force on a date. Past the last one it stays last, and erpToday then reports no rates.
+export function erpTable(tables, date) {
+  return tables.find((t) => date <= t.lastDate) || tables.at(-1);
 }
 
 export function erpToday(rates, id, clock) {
