@@ -1,10 +1,9 @@
-import { ERP_GANTRY_END, erpClock, erpToday } from "./erp-schedule.js";
+import { erpClock, erpToday } from "./erp-schedule.js";
 import { esc, showCard, updateCard } from "./ui.js";
 
 const ID = "erp-gantries";
 const LAYERS = ["erp-glow", "erp-dot", "erp-price"];
 const MIN_ZOOM = 13;
-const OFFICIAL = "https://onemotoring.lta.gov.sg/content/dam/onemotoring/Driving/ERP/ERP_rates_tables/2026.11.21-ERP%20Rates_23%20Nov%20to%2031%20Dec%202026.pdf";
 const LICENCE = "https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html";
 const price = (cents) => `$${(cents / 100).toFixed(2)}`;
 const time = (minute) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
@@ -15,15 +14,15 @@ async function json(url) {
   return response.json();
 }
 
-function card(gantry, today) {
+function card(gantry, today, rates) {
   let details = "<p>Today’s rates are unavailable.</p>";
   if (today) {
     const rows = today.bands.map(([from, to, cents]) =>
       `<tr><td>${time(from)}–${time(to)}</td><td>${price(cents)}</td></tr>`).join("");
     details = `<p><b>${price(today.cents)} now</b></p><h3>Today’s rates · Singapore time</h3><table aria-label="Today’s ERP rates">${rows}</table>`;
   }
-  return `<p class="sub">ERP gantry ${esc(gantry.id)} · Passenger cars</p>${details}
-    <p class="note"><a href="${OFFICIAL}">LTA rates through 31 December 2026</a>.
+  return `<p class="sub">ERP charging location ${esc(gantry.id)} · Passenger cars</p>${details}
+    <p class="note"><a href="${esc(rates?.source || "https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/ERP/ERP.html")}">LTA rate table</a>.
     <a href="${LICENCE}">Singapore Open Data Licence</a></p>`;
 }
 
@@ -54,7 +53,7 @@ export function initErp(map, app) {
 
   let gantries = [], rates = null, open = null;
   const show = ({ properties: gantry }) => {
-    const html = card(gantry, erpToday(rates, gantry.id, erpClock(new Date())));
+    const html = card(gantry, erpToday(rates, gantry.id, erpClock(new Date())), rates);
     const id = showCard(`<h2>${esc(gantry.name)}</h2><div class="card-details">${html}</div>`, () => { open = null; });
     open = { id, gantry };
   };
@@ -63,8 +62,7 @@ export function initErp(map, app) {
 
   function render() {
     const clock = erpClock(new Date());
-    const active = clock.date < ERP_GANTRY_END;
-    const features = (active ? gantries : []).map(({ id, name, coordinates }) => {
+    const features = gantries.map(({ id, name, coordinates }) => {
       const today = erpToday(rates, id, clock);
       return {
         type: "Feature",
@@ -73,16 +71,15 @@ export function initErp(map, app) {
       };
     });
     map.getSource(ID).setData(collection(features));
-    if (open) updateCard(open.id, card(open.gantry, erpToday(rates, open.gantry.id, clock)));
-    return active;
+    if (open) updateCard(open.id, card(open.gantry, erpToday(rates, open.gantry.id, clock), rates));
   }
 
   function tick() {
-    if (render()) setTimeout(tick, 60000 - Date.now() % 60000);
+    render();
+    setTimeout(tick, 60000 - Date.now() % 60000);
   }
 
   async function pollRates() {
-    if (erpClock(new Date()).date >= ERP_GANTRY_END) return;
     try {
       const data = await json("/api/erp");
       if (typeof data?.firstDate !== "string" || typeof data.lastDate !== "string" ||
@@ -92,11 +89,9 @@ export function initErp(map, app) {
     } catch { /* keep the last published table until its end date */ }
   }
 
-  if (erpClock(new Date()).date < ERP_GANTRY_END) {
-    json("/data/erp-gantries.json").then((data) => { gantries = data; render(); }).catch(() => {});
-    pollRates();
-    setInterval(pollRates, 60 * 60 * 1000);
-    tick();
-  }
+  json("/data/erp-gantries.json").then((data) => { gantries = data; render(); }).catch(() => {});
+  pollRates();
+  setInterval(pollRates, 60 * 60 * 1000);
+  tick();
   return LAYERS;
 }
