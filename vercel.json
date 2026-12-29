@@ -4,7 +4,10 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "regions": ["sin1"],
-  "rewrites": [{ "source": "/api/ships", "destination": "/api/planes?feed=ships" }],
+  "rewrites": [
+    { "source": "/api/route", "destination": "/api/places?route=1" },
+    { "source": "/api/ships", "destination": "/api/planes?feed=ships" }
+  ],
   "headers": [
     {
       "source": "/manifest.webmanifest",

@@ -367,6 +367,7 @@ export async function initBus(map, app, sprites) {
     simTick(true);
   }
   return { showStop, showService, nearby, search, where, release, syncVisibility, count: () => live.size,
+    routePlace: (code) => Object.hasOwn(stops, code) ? stops[code] : null,
     drawReplay: () => { simTick(true); drawLive(true); },
     headway: (no) => headwaySeconds(no, Date.now()),
     // the status line: real buses around the view zoomed in, the simulated fleet zoomed out

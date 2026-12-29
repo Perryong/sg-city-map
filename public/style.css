@@ -55,13 +55,19 @@ body:not(.replaying):has(#train-alert:not([hidden])) { --train-alert-offset: 40p
 @media (min-width: 641px) { #layer-panel { display: contents; } }
 #q { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; font: inherit; }
 /* map layers as pills, the same vocabulary as the weather pills; the checkbox stays for keyboard and screen readers */
-#nearby-btn, #layers-btn {
+#nearby-btn, #layers-btn, #transit-route-btn {
   flex: none; align-items: center; min-height: 36px; padding: 0 12px;
   border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink);
   font: inherit; font-weight: 700; cursor: pointer;
 }
 #layers-btn { display: none; }
-#nearby-btn:hover { background: #efe8da; }
+#nearby-btn:hover, #transit-route-btn:not(:disabled):hover { background: #efe8da; }
+#transit-form { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#transit-form input, #transit-form select { display: block; width: 100%; font: inherit; }
+#transit-form label { min-width: 0; }
+#transit-choices { grid-column: 1 / -1; }
+#transit-choices:empty { display: none; }
+#transit-result li + li { margin-top: 6px; }
 #layers-btn[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .toggles { position: relative; display: flex; flex-wrap: wrap; gap: 6px; }
 .toggles label {

@@ -178,8 +178,9 @@ export async function initRail(map, app, sprites) {
   // legend: every line, click to see its stations
   document.getElementById("legend").innerHTML = data.lines.map((l) => `<button data-line="${l.id}"><span class="swatch" style="background:${l.colour}"></span>${esc(l.name)}</button>`).join("");
 
+  const exactStation = (s) => stations.find((x) => x.name.toLowerCase() === s || x.codes.some((c) => c.toLowerCase() === s));
   function search(q) {
-    const s = q.toLowerCase(), st = stations.find((x) => x.name.toLowerCase() === s || x.codes.some((c) => c.toLowerCase() === s)) || stations.find((x) => x.name.toLowerCase().includes(s));
+    const s = q.toLowerCase(), st = exactStation(s) || stations.find((x) => x.name.toLowerCase().includes(s));
     if (st) showStation(st);
     return !!st;
   }
@@ -229,5 +230,7 @@ export async function initRail(map, app, sprites) {
   poll();
   setInterval(poll, 90 * 1000);
 
-  return { syncCrowding, showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: () => tick(true) };
+  return { syncCrowding, showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); },
+    showLine, search, routePlace: (q) => exactStation(q.toLowerCase()), lineColour: (id) => LINE[id]?.colour,
+    count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: () => tick(true) };
 }

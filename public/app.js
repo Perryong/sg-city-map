@@ -8,6 +8,7 @@ import { initCameras } from "./cameras.js";
 import { initTaxis } from "./taxis.js";
 import { initTraffic } from "./traffic.js";
 import { initTravelTimes } from "./travel-times.js";
+import { initTransitRoute } from "./transit-route.js";
 import { initCarparks } from "./carparks.js";
 import { initEvCharging } from "./ev-charging.js";
 import { initWeather } from "./weather.js";
@@ -327,6 +328,21 @@ map.on("load", async () => {
   if (app.traffic) app.travelTimes = initTravelTimes(map, app);
   app.weather?.raise();
   if (map.getLayer("place-pin")) map.moveLayer("place-pin");
+  initTransitRoute(map, {
+    async search(query, signal) {
+      const station = app.rail?.routePlace(query);
+      const stop = app.bus?.routePlace(query);
+      if (station || stop) return [station ?? stop];
+      return loadPlaces(query, signal);
+    },
+    locate: () => new Promise((resolve, reject) => {
+      if (nearAt) return resolve({ lon: nearAt[0], lat: nearAt[1] });
+      if (!navigator.geolocation) return reject(new Error("No location access"));
+      navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lon: coords.longitude, lat: coords.latitude }),
+        reject, { maximumAge: 30_000, timeout: 8_000 });
+    }),
+    railColour: (line) => app.rail?.lineColour(line),
+  });
   applyToggles();
   app.night = initNight(map, app);
   restoreView(savedView);
@@ -446,9 +462,9 @@ function dismissHits() {
   clearTimeout(placeTimer);
   placeGen++;
 }
-async function loadPlaces(q) {
+async function loadPlaces(q, signal) {
   try {
-    const r = await fetch("/api/places?q=" + encodeURIComponent(q));
+    const r = await fetch("/api/places?q=" + encodeURIComponent(q), { signal });
     const j = r.ok ? await r.json() : { places: [] };
     return Array.isArray(j.places) ? j.places : [];
   } catch { return []; }

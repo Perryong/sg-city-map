@@ -33,6 +33,7 @@ const SHELL = [
   "/station-crowding.js",
   "/taxis.js",
   "/traffic.js",
+  "/transit-route.js",
   "/travel-times.js",
   "/ui.js",
   "/weather-observations.js",
