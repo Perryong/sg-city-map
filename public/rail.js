@@ -1,13 +1,16 @@
 // MRT and LRT: the lines and stations from OpenStreetMap (data/rail.json, built by tools/build-rail.mjs), and
 // simulated trains running them. There is no public live feed of train positions in Singapore, so the trains are
 // evenly spaced at a typical headway and speed, on the same clock for every viewer, during operating hours.
-import { measure, along, project, trainDistances, metres, screenSprite } from "./geo.js";
+import { measure, along, project, trainDistances, metres } from "./geo.js";
 import { showCard, isOpen, esc, fitPadding, followButton } from "./ui.js";
-import { eased } from "./pace.js";
+import { eased, onActivity } from "./pace.js";
+import { mpp } from "./sprites.js";
+import { vehicleLayer } from "./vehicle-layer.js";
 import { CROWD_LEVELS, crowdPlatforms, crowdReadings, watchCrowding } from "./station-crowding.js";
 
 // average speed including station stops (m/s) and headway (s)
 const RUN = { MRT: { speed: 11, headway: 300 }, LRT: { speed: 7, headway: 420 } };
+const TRAIN_ZOOM = 12.5;   // dots below this, rendered trains above
 const fc = (features) => ({ type: "FeatureCollection", features });
 const crowdTime = new Intl.DateTimeFormat("en-SG", {
   timeZone: "Asia/Singapore", hour: "numeric", minute: "2-digit",
@@ -20,7 +23,7 @@ export async function initRail(map, app, sprites) {
   const paths = data.paths.map((p, i) => {
     const m = measure(p.coords), ends = (p.name.match(/\((.+) → (.+)\)/) || []).slice(1);
     const lrt = /LRT|Sentosa/.test(p.name);
-    const sprite = sprites?.lines.has(p.line) ? p.line : lrt ? (p.line === "SE" ? "SE" : "LRT") : null;   // which train livery
+    const sprite = sprites?.lines.includes(p.line) ? p.line : lrt ? (p.line === "SE" ? "SE" : "LRT") : null;   // which train livery
     return { ...p, i, m, ends, sprite, loop: metres(p.coords[0], p.coords.at(-1)) < 300, kind: lrt ? "LRT" : "MRT", run: RUN[lrt ? "LRT" : "MRT"] };
   });
   const stations = data.stations.map((s, i) => ({ ...s, i }));
@@ -40,11 +43,13 @@ export async function initRail(map, app, sprites) {
   const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 10, a, 16, b];
   map.addLayer({ id: "rail-casing", type: "line", source: "rail", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": z(3.5, 11) } });
   map.addLayer({ id: "rail-line", type: "line", source: "rail", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "colour"], "line-width": z(1.8, 6.5), "line-opacity": ["case", ["boolean", ["feature-state", "dim"], false], 0.2, 1] } });
-  map.addLayer({ id: "rail-train", type: "circle", source: "trains", ...(sprites && { maxzoom: 12.5 }), paint: { "circle-color": ["get", "colour"], "circle-radius": z(2.6, 8), "circle-stroke-color": "#fff", "circle-stroke-width": z(1, 2.5) } });
+  map.addLayer({ id: "rail-train", type: "circle", source: "trains", ...(sprites && { maxzoom: TRAIN_ZOOM }), paint: { "circle-color": ["get", "colour"], "circle-radius": z(2.6, 8), "circle-stroke-color": "#fff", "circle-stroke-width": z(1, 2.5) } });
   map.addLayer({ id: "rail-station", type: "circle", source: "stations", paint: { "circle-color": "#fff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, ["case", ["==", ["get", "big"], 1], 3.2, 2.4], 16, ["case", ["==", ["get", "big"], 1], 10.5, 8]], "circle-stroke-color": ["get", "colour"], "circle-stroke-width": z(1.2, 3) } });
   // zoomed in, each train is the Blender-rendered one in its line's colours, turned to the way it is going on screen
-  if (sprites) map.addLayer({ id: "rail-train-3d", type: "symbol", source: "trains", minzoom: 12.5, filter: ["has", "img"],
-    layout: { "icon-image": ["get", "img"], "icon-size": sprites.trainSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y" } });
+  // (each frame moves a train a quarter of a pixel or more, so a wider view redraws less often)
+  const trains3d = sprites && vehicleLayer(map, { id: "rail-train-3d", minzoom: TRAIN_ZOOM, sheet: sprites.trains, vehicles: trainSprites,
+    repaintIn: () => (eased() || app.replay.at() != null ? null : Math.min(250, (250 * mpp(map.getZoom())) / RUN.MRT.speed)) });
+  if (trains3d) map.addLayer(trains3d.layer);
   map.addLayer({ id: "rail-label", type: "symbol", source: "stations", minzoom: 12.2, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": z(10, 14), "text-offset": [0, 1.1], "text-anchor": "top" }, paint: { "text-color": "#1d1b18", "text-halo-color": "#fff", "text-halo-width": 1.6 } });
   // red on top of the line's own colour. An empty filter matches nothing, so a normal service draws no red.
   map.addLayer({
@@ -115,25 +120,37 @@ export async function initRail(map, app, sprites) {
   // ---- simulated trains ----
   // MRT runs about 5:30 am to 12:30 am Singapore time
   const running = (now) => { const h = ((now / 3.6e6 + 8) % 24 + 24) % 24; return h >= 5.5 || h < 0.5; };
-  let trainCount = 0, trainList = [];
-  function tick(force = false) {
-    if (!force && eased()) return;
-    const now = app.replay.at() ?? Date.now(), t = now / 1000;
+  let trainList = [], trainsAt = null;
+  // where every train is at this moment (the replay's moment, or now)
+  function advance() {
+    const now = app.replay.at() ?? (eased() && trainsAt != null ? trainsAt : Date.now()), t = now / 1000;
+    if (now === trainsAt) return;
+    trainsAt = now;
     trainList = running(now) ? paths.flatMap((p) => trainDistances(p.m.length, p.loop, p.run.speed, p.run.headway, t + p.i * 97).map((tr) => ({ p, ...tr }))) : [];
-    trainCount = trainList.length;
-    map.getSource("trains").setData(fc(trainList.map(({ p, d, dir }, k) => {
-      const here = along(p.m, d), properties = { k: String(k), line: p.line, colour: p.colour };
-      if (p.sprite) {   // face the train along its track as the track runs on screen
-        const a = map.project(along(p.m, d - 10 * dir)), b = map.project(along(p.m, d + 10 * dir));
-        const { frame, rot } = screenSprite(b.x - a.x, b.y - a.y);
-        properties.img = `train-${p.sprite}-${frame}`; properties.rot = rot;
-      }
-      return { type: "Feature", properties, geometry: { type: "Point", coordinates: here } };
-    })));
   }
-  tick(app.replay.at() != null);
-  setInterval(() => { if (app.replay.at() == null) tick(); }, 100);
-  map.on("moveend", () => { if (app.replay.at() != null) tick(true); });
+  const trainProps = (p, k) => ({ k: String(k), line: p.line, colour: p.colour });
+  function trainSprites() {
+    advance();
+    return trainList.flatMap(({ p, d, dir }, k) => (p.sprite
+      ? [{ at: along(p.m, d), back: along(p.m, d - 10 * dir), front: along(p.m, d + 10 * dir), row: sprites.lines.indexOf(p.sprite), properties: trainProps(p, k) }] : []));
+  }
+  function drawDots() {
+    advance();
+    map.getSource("trains").setData(fc(trainList.map(({ p, d }, k) =>
+      ({ type: "Feature", properties: trainProps(p, k), geometry: { type: "Point", coordinates: along(p.m, d) } }))));
+  }
+  const dotsShown = () => !sprites || map.getZoom() < TRAIN_ZOOM;
+  function draw() {
+    if (dotsShown()) drawDots();
+    else { advance(); map.triggerRepaint(); }
+  }
+  draw();
+  // the sprites keep themselves moving while any is in view; this brings in new arrivals, and moves the dots, which
+  // cover less than a pixel a second at their zooms
+  setInterval(() => { if (app.replay.at() == null && !eased()) draw(); }, sprites ? 1000 : 100);
+  onActivity(() => { if (!eased() && !dotsShown()) map.triggerRepaint(); });
+  let hadDots = dotsShown();
+  map.on("zoom", () => { if (dotsShown() !== hadDots) { hadDots = !hadDots; if (hadDots) drawDots(); } });
 
   // ---- cards ----
   // buttons, so a line card opens from here too (the legend is hidden on phones)
@@ -170,7 +187,8 @@ export async function initRail(map, app, sprites) {
   }
 
   const trainEntry = { group: "Trains", key: (p) => p.k, label: (p) => `${LINE[p.line].name} train` };
-  for (const layer of ["rail-train-3d", "rail-train"]) app.onClick(layer, (f) => showTrain(f.properties.k), trainEntry);
+  if (trains3d) app.onClick("rail-train-3d", (f) => showTrain(f.properties.k), trainEntry, trains3d);
+  app.onClick("rail-train", (f) => showTrain(f.properties.k), trainEntry);
   app.onClick("rail-station", (f) => showStation(stations[f.properties.i]), {
     group: "Stations", key: (p) => p.i, label: (p) => p.name,
   });
@@ -183,7 +201,7 @@ export async function initRail(map, app, sprites) {
     if (st) showStation(st);
     return !!st;
   }
-  const where = (id) => { const tr = trainList[id]; return tr ? along(tr.p.m, tr.d) : null; };
+  const where = (id) => { advance(); const tr = trainList[id]; return tr ? along(tr.p.m, tr.d) : null; };
 
   // LTA often names stations with codes such as JUR. rail.json mostly uses NS1-style refs, so an unmatched
   // code highlights the whole line. No partial stretch is drawn.
@@ -229,5 +247,5 @@ export async function initRail(map, app, sprites) {
   poll();
   setInterval(poll, 90 * 1000);
 
-  return { syncCrowding, showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainCount, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: () => tick(true) };
+  return { syncCrowding, showStation: (i, opts) => { const s = stations[i]; if (s) showStation(s, opts); }, showLine, search, count: () => trainList.length, suggestions: stations.map((s) => s.name), where, applyTrainAlerts: paintAlert, drawReplay: draw };
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints, sunAltitude, isNight } from "../public/geo.js";
+import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints, sunAltitude, isNight, spriteDistance } from "../public/geo.js";
 
 test("metres: one degree of latitude is ~111 km", () => assert.ok(Math.abs(metres([103.8, 1], [103.8, 2]) - 111195) < 50));
 
@@ -481,4 +481,11 @@ test("placeResults keeps a finite point and the first three parts of the name", 
   ];
   assert.deepEqual(placeResults(rows), [{ name: "Jewel, Wallich Street, Tanjong Pagar", lon: 103.989, lat: 1.36 }]);
   assert.deepEqual(placeResults(null), []);
+});
+
+test("a tap hits a train along its body, not in the empty corners of its square", () => {
+  assert.equal(spriteDistance(40, 0, 1, 0, 50), 0);          // on the train, heading right
+  assert.equal(spriteDistance(0, 40, 1, 0, 50), 40);         // well beside it
+  assert.equal(spriteDistance(60, 0, 1, 0, 50), 10);         // past its nose
+  assert.ok(Math.abs(spriteDistance(30, 30, 2, 2, 50)) < 1e-9);
 });

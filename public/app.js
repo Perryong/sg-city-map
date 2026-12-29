@@ -57,9 +57,10 @@ map.getCanvas().setAttribute("aria-label", "Singapore map. Use the arrow keys to
 
 // layers register their click handlers here; a click goes to the first registered layer under the pointer
 // (planes, then cameras, incidents, carparks, then trains, stations and stops), so one click never opens two cards.
+// `custom` finds features in a layer the map cannot query (vehicle-layer.js).
 // Speed lines are not clickable, so a carpark under a line still opens.
 const handlers = [];
-const app = { layerEnabled, groups: { buildings: ["building-3d"] }, onClick: (layer, fn, nearby) => handlers.push({ layer, fn, nearby }) };
+const app = { layerEnabled, groups: { buildings: ["building-3d"] }, onClick: (layer, fn, nearby, custom) => handlers.push({ layer, fn, nearby, custom }) };
 app.replay = initReplay((modeChanged) => {
   if (!document.getElementById("card").hidden) hideCard();
   if (modeChanged) {
@@ -78,7 +79,7 @@ const hit = (point) => {
   const box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
   for (const h of handlers) {
     if (!visibleLayer(h.layer)) continue;
-    const f = map.queryRenderedFeatures(box, { layers: [h.layer] })[0];
+    const f = h.custom ? h.custom.pick(point) : map.queryRenderedFeatures(box, { layers: [h.layer] })[0];
     if (f) return { h, f };
   }
 };
@@ -90,7 +91,8 @@ nearbyBtn.addEventListener("click", () => {
   const groups = new Map(["Stations", "Bus stops", "Trains", "Buses", "Planes", "Ships", "Flood alerts", "Travel times"].map((name) => [name, new Map()]));
   const layers = handlers.filter(({ layer, nearby }) => nearby && visibleLayer(layer));
   const byLayer = new Map(layers.map((h) => [h.layer, h]));
-  const features = layers.length ? map.queryRenderedFeatures({ layers: [...byLayer.keys()] }) : [];
+  const queried = layers.filter((h) => !h.custom).map((h) => h.layer);
+  const features = [...layers.flatMap((h) => h.custom?.inView() ?? []), ...(queried.length ? map.queryRenderedFeatures({ layers: queried }) : [])];
   const centre = map.getCenter().toArray();
   for (const feature of features) {
     const { fn, nearby: { group, key, label } } = byLayer.get(feature.layer.id);
