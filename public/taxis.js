@@ -49,7 +49,7 @@ export function initTaxis(map, app, sprites) {
   // taxis in view get one; the rest stay dots until they come into view. While zoomed in, a matched taxi slides
   // from where it was to where it is over the minute until the next poll. Zoomed out, the dots take the new place at once.
   function gliding() {
-    return !reduced && cars && map.getZoom() >= CAR_ZOOM && snap?.moving && Date.now() - snap.t0 < GLIDE_MS;
+    return !reduced && cars && app.layerEnabled("taxis") && map.getZoom() >= CAR_ZOOM && snap?.moving && Date.now() - snap.t0 < GLIDE_MS;
   }
   function draw(force = false) {
     if (!snap || app.replay.at() != null || (!force && eased())) return;
