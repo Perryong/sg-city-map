@@ -303,6 +303,7 @@ map.on("load", async () => {
     Promise.resolve().then(() => (app.evCharging = initEvCharging(map, app))),
     Promise.resolve().then(() => (app.traffic = initTraffic(map, app))),
     Promise.resolve().then(() => (app.carparks = initCarparks(map, app))),
+    Promise.resolve().then(showLayers),   // hide the layers that start off now, not once the rail and bus data is in
     // bus after rail: its layers slot in between the rail lines and the stations
     initRail(map, app, sprites).then((r) => (app.rail = r)).finally(() => initBus(map, app, sprites).then((b) => (app.bus = b))),
   ]);
@@ -337,7 +338,7 @@ map.on("load", async () => {
 // ---- layer switches ----
 const LIVE_GROUPS = new Set(["cameras", "carparks", "ev-charging", "ships"]);
 const LIVE_LAYERS = new Set(["traffic-speed", "expressway-travel-times", "erp-glow", "erp-dot", "erp-price", "rail-alert", "rail-alert-station", "bus-live-dot", "bus-live-no", "bus-live-3d"]);
-function applyToggles() {
+function showLayers() {
   const replaying = app.replay.at() != null;
   for (const box of layerBoxes) {
     const group = box.dataset.group;
@@ -347,6 +348,10 @@ function applyToggles() {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
   }
+}
+function applyToggles() {
+  const replaying = app.replay.at() != null;
+  showLayers();
   app.evCharging?.sync();
   app.ships?.sync();
   app.travelTimes?.(layerEnabled("traffic") && !replaying);
