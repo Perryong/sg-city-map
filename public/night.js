@@ -3,11 +3,6 @@
 import { isNight } from "./geo.js";
 
 const SHADE = "#061422", GLOW = "#ffe7a3", WALL = "#1c2838";
-// The night glow, in screen px. The plane is an SDF icon drawn at 0.45 (zoom 8) to 1 (zoom 14) of its size, and an SDF
-// halo only has about 6 px x that size to draw in: a fixed 4 px floods the icon's whole square when zoomed out.
-// (Bus sprites are not SDF, so they ignore the halo.)
-const GLOW_WIDTH = ["interpolate", ["linear"], ["zoom"], 8, 2, 14, 4];
-const HALO = ["bus-sim-3d", "bus-live-3d", "plane"];
 const STROKE = ["rail-train", "bus-sim-dot", "bus-live-dot"];
 const WORLD = {
   type: "Feature",
@@ -25,7 +20,7 @@ export function initNight(map, app) {
   }, map.getLayer("building-3d") ? "building-3d" : undefined);
 
   let buildingDay, buildingSeen = false, mode = null;
-  const strokeDay = {}, haloDay = {};
+  const strokeDay = {};
 
   function remember() {
     if (!buildingSeen && map.getLayer("building-3d")) {
@@ -35,13 +30,6 @@ export function initNight(map, app) {
     for (const id of STROKE) {
       if (Object.hasOwn(strokeDay, id) || !map.getLayer(id)) continue;
       strokeDay[id] = map.getPaintProperty(id, "circle-stroke-color");
-    }
-    for (const id of HALO) {
-      if (Object.hasOwn(haloDay, id) || !map.getLayer(id)) continue;
-      haloDay[id] = {
-        color: map.getPaintProperty(id, "icon-halo-color"),
-        width: map.getPaintProperty(id, "icon-halo-width"),
-      };
     }
   }
 
@@ -70,11 +58,7 @@ export function initNight(map, app) {
       map.setPaintProperty("night-shade", "fill-opacity", night ? 0.5 : 0);
     }
     if (buildingSeen && map.getLayer("building-3d")) paint("building-3d", "fill-extrusion-color", night ? WALL : buildingDay);
-    for (const id of HALO) {
-      if (!map.getLayer(id) || !Object.hasOwn(haloDay, id)) continue;
-      paint(id, "icon-halo-color", night ? GLOW : haloDay[id].color);
-      paint(id, "icon-halo-width", night ? GLOW_WIDTH : haloDay[id].width);
-    }
+    map.triggerRepaint();   // the planes take their glow from on()
     for (const id of STROKE) {
       if (!map.getLayer(id) || !Object.hasOwn(strokeDay, id)) continue;
       paint(id, "circle-stroke-color", night ? GLOW : strokeDay[id]);
@@ -84,5 +68,5 @@ export function initNight(map, app) {
 
   apply();
   setInterval(() => apply(), 30000);
-  return { apply };
+  return { apply, on: () => !!mode };
 }
