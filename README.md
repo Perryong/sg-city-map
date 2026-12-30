@@ -23,7 +23,7 @@ blender -b -P tools/vehicles.py   # re-render the train and bus sprites (Blender
 | Trains on every line | simulated: evenly spaced at a typical headway and speed, 5:30 am to 12:30 am. Singapore publishes no live train positions | simulated |
 | Bus routes (both directions) and 5,200 stops | LTA DataMall, via busrouter.sg | static |
 | Bus arrivals per stop, and where each incoming bus is now | arrivelah (LTA DataMall BusArrival), refreshed every 20 s | live |
-| Real buses around the view, zoomed in (zoom 14+), moving along their roads | LTA DataMall BusArrival for the 150 stops nearest the middle of the view, through `api/arrivals.js` (needs `LTA_KEY`), every 20 s | live |
+| Real buses around the view, zoomed in (zoom 14+), moving along their roads | LTA DataMall BusArrival for the 150 stops nearest the middle of the view, through `api/arrivals.js` (needs `LTA_KEY`), every 12 s | live |
 | Every bus in the city, zoomed out, moving along its route | simulated: each service runs at its LTA frequency for the time of day, at ~18 km/h, from 5:30 am to 12:30 am. A missing frequency stays at 10 min. LTA publishes no feed of all bus positions | simulated |
 | Planes within 120 nm, the path each has flown, and its origin-to-destination route | ADS-B from adsb.lol / adsb.fi via `/api/planes`, routes from adsbdb | live |
 | Traffic camera photos, every minute | LTA via data.gov.sg (Open Data Licence) | live |
