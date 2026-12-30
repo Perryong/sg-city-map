@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints, sunAltitude, isNight, spriteDistance } from "../public/geo.js";
+import { metres, measure, along, project, trainDistances, deadReckon, greatCircle, cameraPoints, sunAltitude, isNight, spriteDistance, symbolScale, clearLabels } from "../public/geo.js";
 
 test("metres: one degree of latitude is ~111 km", () => assert.ok(Math.abs(metres([103.8, 1], [103.8, 2]) - 111195) < 50));
 
@@ -426,7 +426,7 @@ test("taxiGlide: the ends are the old point and the new point", () => {
   assert.deepEqual(taxiGlide([a], [b], 1), [b]);
 });
 
-import { trainAlerts, sdfAlpha } from "../public/geo.js";
+import { trainAlerts } from "../public/geo.js";
 
 // Captured 2026-12-14 19:11 SGT. Status 1, with a bus diversion at Woodlands in Message.
 const liveStatus1 = {"odata.metadata":"https://datamall2.mytransport.sg/ltaodataservice/$metadata#TrainServicesAlerts","value":{"Status":1,"AffectedSegments":[],"Message":[{"Content":"14/12/2026 09:42-Bus services 170 and 170X have been diverted from Woodlands Road to ply along Woodlands Avenue 3 and Woodlands Centre Road in the Woodlands Direction, due to heavy traffic entering Woodlands Checkpoint. 4 bus stops skipped: BS 46021, BS 46031, BS 46041 & BS 46051.","CreatedDate":"2026-12-14 09:43:42"}]}};
@@ -462,15 +462,6 @@ test("trainAlerts: a missing body is normal service", () => {
 });
 
 
-test("sdfAlpha: a disc's edge is 191, its middle is solid and it fades to 0 about 6 px outside", () => {
-  const S = 40, r = 8, mask = Array.from({ length: S * S }, (_, i) => Math.hypot((i % S) + 0.5 - 20, Math.floor(i / S) + 0.5 - 20) <= r);
-  const a = sdfAlpha(mask, S, S), at = (x, y) => a[y * S + x];
-  assert.equal(at(20, 20), 255);
-  assert.ok(Math.abs(at(20 + r, 20) - 191) <= 20, `edge ${at(20 + r, 20)}`);
-  assert.ok(at(20 + r + 3, 20) > 60 && at(20 + r + 3, 20) < 140, `3 px out ${at(20 + r + 3, 20)}`);
-  assert.equal(at(0, 0), 0);
-});
-
 import { placeResults } from "../public/geo.js";
 
 test("placeResults keeps a finite point and the first three parts of the name", () => {
@@ -488,4 +479,16 @@ test("a tap hits a train along its body, not in the empty corners of its square"
   assert.equal(spriteDistance(0, 40, 1, 0, 50), 40);         // well beside it
   assert.equal(spriteDistance(60, 0, 1, 0, 50), 10);         // past its nose
   assert.ok(Math.abs(spriteDistance(30, 30, 2, 2, 50)) < 1e-9);
+});
+
+test("symbolScale keeps half the perspective, the other way round for flat pictures", () => {
+  assert.equal(symbolScale(1), 1);
+  assert.equal(symbolScale(2), 0.75);
+  assert.equal(symbolScale(2, true), 1.5);
+});
+
+test("clearLabels drops a label that would cover an earlier one", () => {
+  const at = (x, y) => ({ x, y, w: 40, h: 12 });
+  const [a, over, beside, below] = [at(0, 0), at(39, 11), at(40, 0), at(0, 12)];
+  assert.deepEqual(clearLabels([a, over, beside, below]), [a, beside, below]);
 });

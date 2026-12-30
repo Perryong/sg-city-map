@@ -1,10 +1,12 @@
 // Buses: every stop and service route from cheeaun/sgbusdata (data.busrouter.sg, MIT, built from LTA DataMall),
 // and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
-import { metres, measure, along, onRoute, screenSprite, ladder, trainDistances, frequencyBand } from "./geo.js";
+import { metres, measure, along, onRoute, ladder, trainDistances, frequencyBand } from "./geo.js";
 import { showCard, updateCard, refreshCardContent, isOpen, esc, fitPadding, followButton } from "./ui.js";
 import { busLoad, busLoadColor } from "./bus-load.js";
-import { eased } from "./pace.js";
+import { eased, onActivity } from "./pace.js";
+import { mpp } from "./sprites.js";
+import { vehicleLayer } from "./vehicle-layer.js";
 import { initFavouriteStops } from "./favourite-stops.js";
 
 const DATA = "https://data.busrouter.sg/v1/", ARRIVALS = "https://arrivelah2.busrouter.sg/?id=";
@@ -58,17 +60,18 @@ export async function initBus(map, app, sprites) {
   map.addLayer({ id: "bus-stop-label", type: "symbol", source: "bus-stops", minzoom: 16.5, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1], "text-anchor": "top" }, paint: { "text-color": "#14532d", "text-halo-color": "#fff", "text-halo-width": 1.4 } }, before);
   // the simulated fleet, under the live buses: small dots out of town, the rendered bus (no number) zoomed in
   map.addLayer({ id: "bus-sim-dot", type: "circle", source: "bus-sim", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": "#1a9b4b", "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 1.4, 13, 3.5], "circle-stroke-color": "#fff", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0.4, 13, 1] } });
-  if (sprites) map.addLayer({ id: "bus-sim-3d", type: "symbol", source: "bus-sim", minzoom: 13,
-    layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y" } });
+  const sim3d = sprites && vehicleLayer(map, { id: "bus-sim-3d", minzoom: 13, sheet: sprites.buses, vehicles: () => simShown, repaintIn: () => null });
+  if (sim3d) map.addLayer(sim3d.layer);
   app.groups.buses = ["bus-sim-dot", "bus-sim-3d", "bus-live-dot", "bus-live-no", "bus-live-3d"];
   map.addLayer({ id: "bus-live-dot", type: "circle", source: "bus-live", ...(sprites && { maxzoom: 13 }), paint: { "circle-color": busLoadColor(), "circle-radius": z(9, 13), "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   map.addLayer({ id: "bus-live-no", type: "symbol", source: "bus-live", ...(sprites && { maxzoom: 13 }), layout: { "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": z(9, 12), "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
   // zoomed in, each bus is the Blender-rendered double-decker, turned the way it is going, with its number over it.
   // The sprite stays as rendered. This zoom hides the circle, so the number halo carries the load colour.
-  if (sprites) map.addLayer({ id: "bus-live-3d", type: "symbol", source: "bus-live", minzoom: 13,
-    layout: { "icon-image": ["get", "img"], "icon-size": sprites.busSize, "icon-rotate": ["get", "rot"], "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", "symbol-z-order": "viewport-y",
-      "text-field": ["get", "no"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "bottom", "text-offset": [0, -1.4], "text-allow-overlap": true },
-    paint: { "text-color": "#fff", "text-halo-color": busLoadColor(), "text-halo-width": 2.2 } });
+  const live3d = sprites && vehicleLayer(map, { id: "bus-live-3d", minzoom: 13, sheet: sprites.buses, vehicles: liveSprites,
+    labels: { size: 12, haloWidth: 2.2, dy: -22 },
+    // a quarter of a pixel a frame at 12 m/s, about as fast as a bus glides between two reports
+    repaintIn: () => (eased() ? null : Math.min(250, (250 * mpp(map.getZoom())) / 12)) });
+  if (live3d) map.addLayer(live3d.layer);
   app.groups.bus = ["bus-stop", "bus-stop-label", "bus-route-casing", "bus-route-line", "bus-route-stop", "bus-route-end"];
 
   const railOpacity = map.getLayer("rail-line") ? map.getPaintProperty("rail-line", "line-opacity") : undefined;
@@ -80,6 +83,7 @@ export async function initBus(map, app, sprites) {
   // { m, a0, a1, dir, t0 } on the route (a = metres along line m, dir = which way along it the bus is going), or
   // { from, to, t0, way: [a, b] }
   const live = new Map();
+  let simShown = [];   // the simulated buses around the view, for bus-sim-3d
   const lerp = (b) => Math.min(1, (Date.now() - b.t0) / b.dur);
   const alongNow = (b) => b.a0 + (b.a1 - b.a0) * lerp(b);
   const at = (b) => { if (b.m) return along(b.m, alongNow(b)); const f = lerp(b); return [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f]; };
@@ -97,15 +101,21 @@ export async function initBus(map, app, sprites) {
     }
     return lines.get(k);
   }
+  const dotsShown = () => !sprites || map.getZoom() < 13;
+  function liveSprites() {
+    return [...live].map(([id, b]) => {
+      const [back, front] = way(b), load = b.load || "";
+      return { at: at(b), back, front, row: 0, label: { text: b.no, color: "#fff", halo: busLoad(load).color }, properties: { id, no: b.no, load } };
+    });
+  }
   const drawLive = (force = false) => {
     if (app.replay.at() != null || (!force && eased())) return;
-    map.getSource("bus-live").setData(fc([...live.entries()].map(([id, b]) => {
-      const [w0, w1] = way(b), p = map.project(w0), q = map.project(w1);
-      const { frame, rot } = screenSprite(q.x - p.x, q.y - p.y);
-      return pt(at(b), { id, no: b.no, img: `bus-${frame}`, rot, load: b.load || "" });
-    })));
+    if (!dotsShown()) return map.triggerRepaint();
+    map.getSource("bus-live").setData(fc([...live].map(([id, b]) => pt(at(b), { id, no: b.no, load: b.load || "" }))));
   };
-  setInterval(() => { if (live.size) drawLive(); }, 100);
+  // the sprites keep themselves moving while any is in view; the dots cover less than a pixel a second at their zooms
+  setInterval(() => { if (live.size) drawLive(); }, sprites ? 1000 : 100);
+  onActivity(() => { if (live.size && !dotsShown()) drawLive(); });
   const forget = (prefix) => { for (const k of live.keys()) if (k.startsWith(prefix)) live.delete(k); };
   let spareLive = null;
   const clearLive = () => {
@@ -189,7 +199,7 @@ export async function initBus(map, app, sprites) {
     const sec = frequencies?.[String(no)]?.[frequencyBand(now)];
     return typeof sec === "number" && sec > 0 ? sec : FALLBACK_HEADWAY;
   }
-  let fleet, simCount = 0, simAt = new Map(), simDrawn = false;
+  let fleet, simCount = 0, simAt = new Map(), dotsAt = 0, hadDots = false;
   let fleetRequestedAt = -Infinity, fleetPending = false;
   function loadFleet() {
     if (fleetPending || Date.now() - fleetRequestedAt < 20_000) return;
@@ -205,14 +215,14 @@ export async function initBus(map, app, sprites) {
   function simTick(force = false) {
     if (!force && eased()) return;
     const replayAt = app.replay.at();
-    const now = replayAt ?? Date.now(), t = now / 1000, out = [], at = new Map();
+    const now = replayAt ?? Date.now(), t = now / 1000, out = [], at = new Map(), near = !dotsShown();
     // zoomed in, the real buses around the view take over. A followed simulated bus still has a position.
     const followSim = app.following?.()?.kind === "sim-bus";
     const draw = (replayAt != null || map.getZoom() < CITY_ZOOM) && app.layerEnabled("buses");
     if (!fleet && (draw || followSim)) loadFleet();
     if (fleet?.length && running(now) && (draw || followSim)) {
       const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.1, padY = (b.getNorth() - b.getSouth()) * 0.1;
-      const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY, near = map.getZoom() >= 13;
+      const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY;
       if (draw) simCount = 0;
       let i = 0;
       for (const r of fleet) for (const { d } of trainDistances(r.m.length, true, SIM.speed, headwaySeconds(r.no, now), t + r.seed)) {
@@ -221,17 +231,27 @@ export async function initBus(map, app, sprites) {
         if (!draw) continue;
         simCount++;
         if (c[0] < W || c[0] > E || c[1] < S || c[1] > N) continue;
-        const properties = { no: r.no, id };
-        if (near && sprites) { const p = map.project(along(r.m, d - 8)), q = map.project(along(r.m, d + 8)), { frame, rot } = screenSprite(q.x - p.x, q.y - p.y); properties.img = `bus-${frame}`; properties.rot = rot; }
-        out.push(pt(c, properties));
+        out.push({ at: c, properties: { no: r.no, id }, ...(near && { back: along(r.m, d - 8), front: along(r.m, d + 8), row: 0 }) });
       }
     } else simCount = 0;
     simAt = at;
-    if (simDrawn || out.length) map.getSource("bus-sim").setData(fc(out));
-    simDrawn = out.length > 0;
+    // a simulated bus covers a tenth of a pixel or less between ticks at these zooms, and a dot less than that a second
+    if (near) {
+      if (simShown.length || out.length) map.triggerRepaint();
+      simShown = out;
+    } else if ((hadDots || out.length) && (force || !sprites || Date.now() - dotsAt >= 1000)) {
+      map.getSource("bus-sim").setData(fc(out.map((s) => pt(s.at, s.properties))));
+      hadDots = out.length > 0; dotsAt = Date.now();
+    }
   }
   setInterval(() => { if (app.replay.at() == null) simTick(); }, 200);
-  map.on("moveend", () => { if (app.replay.at() != null) simTick(true); });
+  let wereDots = dotsShown();
+  map.on("moveend", () => {
+    if (app.replay.at() != null) simTick(true);
+    if (dotsShown() === wereDots) return;
+    wereDots = !wereDots;   // the zoom crossed from dots to buses or back
+    simTick(true); drawLive(true);
+  });
 
   // ---- a stop's arrivals, refreshed every 20 s while its card is open ----
   const mins = (a) => (!a?.time ? "" : Math.max(0, Math.round((new Date(a.time) - Date.now()) / 60000)));
@@ -338,9 +358,10 @@ export async function initBus(map, app, sprites) {
   const stopEntry = { group: "Bus stops", key: (p) => p.code, label: (p) => `${p.name} · ${p.code}` };
   const openStop = (f) => showStop(f.properties.code);
   app.onClick("bus-route-end", openStop, stopEntry);
-  for (const [kind, layers] of [["live-bus", ["bus-live-3d", "bus-live-dot"]], ["sim-bus", ["bus-sim-3d", "bus-sim-dot"]]]) {
+  for (const [kind, dot, custom] of [["live-bus", "bus-live-dot", live3d], ["sim-bus", "bus-sim-dot", sim3d]]) {
     const entry = busEntry(kind), open = openBus(kind);
-    for (const layer of layers) app.onClick(layer, open, entry);
+    if (custom) app.onClick(custom.layer.id, open, entry, custom);
+    app.onClick(dot, open, entry);
   }
   for (const layer of ["bus-route-stop", "bus-stop"]) app.onClick(layer, openStop, stopEntry);
 

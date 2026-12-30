@@ -1,50 +1,60 @@
 // Live aircraft from ADS-B (api/planes, relayed by server.mjs from adsb.lol / adsb.fi), carried along their track at
 // ground speed between 5 s updates, with the path each has flown since the page opened. Click one for its flight:
 // airline, origin and destination from adsbdb, drawn as the great-circle route flown so far and still to fly.
-import { deadReckon, greatCircle, sdfAlpha } from "./geo.js";
+import { deadReckon, greatCircle } from "./geo.js";
 import { showCard, updateCard, esc, followButton } from "./ui.js";
-import { eased } from "./pace.js";
+import { eased, onActivity } from "./pace.js";
+import { mpp } from "./sprites.js";
+import { vehicleLayer } from "./vehicle-layer.js";
 import { replayTime } from "./replay.js";
 
 const fc = (features) => ({ type: "FeatureCollection", features });
 const TRAIL = 60;   // reports kept per plane (5 minutes at 5 s)
 
-// a plane silhouette pointing north, drawn once as a real distance field (sdfAlpha), so it can be tinted by altitude
-// and take a halo. 64 px leaves ~10 px round the 43 px plane for that halo; a hard-edged mask there filled the whole
-// square instead.
-function planeIcon() {
-  const S = 64, c = document.createElement("canvas"); c.width = c.height = S;
-  const g = c.getContext("2d", { willReadFrequently: true }); g.translate(S / 2, S / 2); g.fillStyle = "#000";
-  g.beginPath();
-  g.moveTo(0, -21); g.quadraticCurveTo(3.2, -18, 3.2, -10); g.lineTo(3.2, -4); g.lineTo(21, 6); g.lineTo(21, 10); g.lineTo(3.2, 5);
-  g.lineTo(2.6, 14); g.lineTo(8.5, 19); g.lineTo(8.5, 21.5); g.lineTo(0, 19.5); g.lineTo(-8.5, 21.5); g.lineTo(-8.5, 19); g.lineTo(-2.6, 14);
-  g.lineTo(-3.2, 5); g.lineTo(-21, 10); g.lineTo(-21, 6); g.lineTo(-3.2, -4); g.lineTo(-3.2, -10); g.quadraticCurveTo(-3.2, -18, 0, -21);
-  g.fill();
-  const img = g.getImageData(0, 0, S, S), mask = [];
-  for (let i = 3; i < img.data.length; i += 4) mask.push(img.data[i] > 127);
-  sdfAlpha(mask, S, S).forEach((a, i) => { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 0; img.data[i * 4 + 3] = a; });
-  return img;
+// Altitude in feet to colour, in 2,000 ft steps: one row of the sheet each
+const ALTITUDES = [[0, "#e8590c"], [8000, "#c2255c"], [20000, "#5f3dc4"], [38000, "#1864ab"]];
+const STEP = 2000, ROWS = 20;
+export const altitudeRow = (feet) => Math.max(0, Math.min(ROWS - 1, Math.round(feet / STEP)));
+export function altitudeColour(feet) {
+  const i = Math.max(1, ALTITUDES.findIndex(([f]) => f >= feet)), [[f0, c0], [f1, c1]] = [ALTITUDES[i - 1], ALTITUDES[i]];
+  const part = (c, k) => parseInt(c.slice(k, k + 2), 16), t = (feet - f0) / (f1 - f0);
+  return `rgb(${[1, 3, 5].map((k) => Math.round(part(c0, k) + (part(c1, k) - part(c0, k)) * t)).join(", ")})`;
 }
 
+// The sheet's columns are outlines: white by day, thicker the smaller the plane is drawn, so it stays about 1.5 px on
+// screen; then the warm glow at night.
+const OUTLINE = [[3.3, "#fff"], [2.2, "#fff"], [1.5, "#fff"], [4, "#ffe7a3"]];
+const CELL = 64;   // css px at full size; the plane itself is 43
+function planeSheet() {
+  const c = document.createElement("canvas"); c.width = CELL * 2 * OUTLINE.length; c.height = CELL * 2 * ROWS;
+  const g = c.getContext("2d");
+  const shape = new Path2D("M0 -21Q3.2 -18 3.2 -10V-4L21 6V10L3.2 5L2.6 14L8.5 19V21.5L0 19.5L-8.5 21.5V19L-2.6 14L-3.2 5L-21 10V6L-3.2 -4V-10Q-3.2 -18 0 -21Z");
+  g.lineJoin = "round";
+  for (let row = 0; row < ROWS; row++) OUTLINE.forEach(([width, colour], col) => {
+    g.setTransform(2, 0, 0, 2, (col + 0.5) * CELL * 2, (row + 0.5) * CELL * 2);
+    g.lineWidth = width * 2; g.strokeStyle = colour; g.stroke(shape);
+    g.fillStyle = altitudeColour(row * STEP); g.fill(shape);
+  });
+  return c;
+}
+const planeSize = (zoom) => 0.45 + 0.55 * Math.max(0, Math.min(1, (zoom - 8) / 6));
+
 export function initPlanes(map, app) {
-  map.addImage("plane", planeIcon(), { sdf: true });
-  map.addSource("planes", { type: "geojson", data: fc([]) });
   map.addSource("plane-trails", { type: "geojson", data: fc([]) });
   map.addSource("plane-route", { type: "geojson", data: fc([]) });
-  const alt = ["interpolate", ["linear"], ["get", "alt"], 0, "#e8590c", 8000, "#c2255c", 20000, "#5f3dc4", 38000, "#1864ab"];
   map.addLayer({ id: "plane-trail", type: "line", source: "plane-trails", paint: { "line-color": "#5f3dc4", "line-width": 1.2, "line-opacity": 0.35 } });
   map.addLayer({ id: "plane-route-flown", type: "line", source: "plane-route", filter: ["==", ["get", "kind"], "flown"], paint: { "line-color": "#1864ab", "line-width": 2.2 } });
   map.addLayer({ id: "plane-route-ahead", type: "line", source: "plane-route", filter: ["==", ["get", "kind"], "ahead"], paint: { "line-color": "#1864ab", "line-width": 2.2, "line-dasharray": [2, 2] } });
-  map.addLayer({
-    id: "plane", type: "symbol", source: "planes",
-    layout: { "icon-image": "plane", "icon-rotate": ["get", "trk"], "icon-rotation-alignment": "map", "icon-pitch-alignment": "map", "icon-allow-overlap": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.45, 14, 1],
-      "text-field": ["step", ["zoom"], "", 10, ["get", "f"]], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, 1.6], "text-anchor": "top", "text-optional": true },
-    paint: { "icon-color": alt, "icon-halo-color": "#fff", "icon-halo-width": 1.5, "text-color": "#3b2f80", "text-halo-color": "#fff", "text-halo-width": 1.4 },
-  });
+  const planes3d = vehicleLayer(map, { id: "plane", flat: true, vehicles: planeSprites,
+    sheet: { img: planeSheet(), cell: CELL * 2, frames: OUTLINE.length, rows: ROWS, size: planeSize },
+    labels: { size: 11, haloWidth: 1.4, dy: 24, minzoom: 10, hide: true },
+    // half a pixel a frame at 250 m/s
+    repaintIn: () => (eased() || app.replay.at() != null ? null : Math.min(250, (500 * mpp(map.getZoom())) / 250)) });
+  map.addLayer(planes3d.layer);
   app.groups.planes = ["plane", "plane-trail", "plane-route-flown", "plane-route-ahead"];
 
   const planes = new Map();   // hex -> { a: latest report, at: when it arrived, trail }
-  let selected = null, pending = false, drawnReplay;
+  let selected = null, pending = false, replaying = false;
   async function poll() {
     if (pending) return;
     pending = true;
@@ -62,6 +72,7 @@ export function initPlanes(map, app) {
         planes.set(a.h, { ...p, a, at });
       }
       for (const [h, p] of planes) if (at - p.at > 60000) planes.delete(h);
+      if (!eased()) map.triggerRepaint();
       if (!Number.isFinite(j.now) || at - j.now < 60_000) app.replay.capture("planes", at, () => reports);
     } catch (e) { console.warn("planes", e); }
     finally { pending = false; }
@@ -69,37 +80,35 @@ export function initPlanes(map, app) {
   const ready = poll(); setInterval(poll, 5000);
 
   const now = (p) => (p.a.gs && p.a.trk != null && p.a.alt > 0 ? deadReckon(p.a.lon, p.a.lat, p.a.gs, p.a.trk, Math.min(30, (Date.now() - p.at) / 1000)) : [p.a.lon, p.a.lat]);
-  const point = (a, coordinates, capturedAt) => ({
-    type: "Feature", properties: { h: a.h, trk: a.trk || 0, alt: a.alt, f: a.f || a.r || a.h, ...(capturedAt != null && { capturedAt }) },
-    geometry: { type: "Point", coordinates },
-  });
-  function drawLive(force = false) {
+  function planeSprites() {
+    const size = planeSize(map.getZoom()), frame = app.night?.on() ? 3 : size < 0.57 ? 0 : size < 0.84 ? 1 : 2;
+    const sprite = (a, at, capturedAt) => {
+      const f = a.f || a.r || a.h;
+      return { at, heading: a.trk || 0, frame, row: altitudeRow(a.alt), label: { text: f, color: "#3b2f80", halo: "#fff" },
+        properties: { h: a.h, f, ...(capturedAt != null && { capturedAt }) } };
+    };
+    if (app.replay.at() == null) return [...planes.values()].map((p) => sprite(p.a, now(p)));
+    const captured = app.replay.frame("planes");
+    return captured ? captured.data.map((a) => sprite(a, [a.lon, a.lat], captured.at)) : [];
+  }
+  // the trails and the route, which end at the plane: twice a second is close enough that the plane covers the gap
+  function drawLines(force = false) {
     if (app.replay.at() != null || (!force && eased())) return;
-    const feats = [], trails = [];
-    for (const p of planes.values()) {
-      const c = now(p);
-      feats.push(point(p.a, c));
-      if (p.trail.length > 1) trails.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...p.trail, c] } });
-    }
-    map.getSource("planes").setData(fc(feats));
-    map.getSource("plane-trails").setData(fc(trails));
+    map.getSource("plane-trails").setData(fc([...planes.values()].filter((p) => p.trail.length > 1)
+      .map((p) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...p.trail, now(p)] } }))));
     if (selected) drawRoute();
   }
-  setInterval(drawLive, 100);
+  setInterval(drawLines, 500);
+  onActivity(() => { if (!eased()) map.triggerRepaint(); });
   function drawReplay() {
-    if (app.replay.at() == null) {
-      drawnReplay = undefined;
-      drawLive(true);
-      return;
-    }
-    const frame = app.replay.frame("planes");
-    if (frame === drawnReplay) return;
-    if (drawnReplay === undefined) {
+    map.triggerRepaint();
+    const on = app.replay.at() != null;
+    if (!on) drawLines(true);
+    else if (!replaying) {
       map.getSource("plane-trails").setData(fc([]));
       map.getSource("plane-route").setData(fc([]));
     }
-    drawnReplay = frame;
-    map.getSource("planes").setData(fc(frame ? frame.data.map((a) => point(a, [a.lon, a.lat], frame.at)) : []));
+    replaying = on;
   }
 
   // ---- a plane's card and route ----
@@ -143,7 +152,7 @@ export function initPlanes(map, app) {
     if (a) showCard(`<h2>${esc(a.f || a.r || a.h)}</h2>${facts(a)}<p class="note">Captured in this tab at ${replayTime(frame.at)} · ADS-B</p>`);
   }, {
     group: "Planes", key: (p) => p.h, label: (p) => `Flight ${p.f}`,
-  });
+  }, planes3d);
   const where = (id) => { const p = planes.get(String(id)); return p ? now(p) : null; };
   return { count: () => planes.size, where, show: showPlane, ready, drawReplay };
 }

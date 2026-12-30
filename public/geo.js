@@ -121,11 +121,12 @@ export function bearing(a, b) {
 // direction keeps the sprite along its track whatever the map's pitch, bearing or perspective; the turn covers the
 // gap between frames (up to ~17 degrees where the camera squashes them most), small enough not to break the 3D look.
 const SHOWN = (elev, n) => Array.from({ length: n }, (_, f) => { const t = (f * 360 / n) * RAD; return Math.atan2(Math.sin(t), Math.sin(elev * RAD) * Math.cos(t)) / RAD; });
+const shownFor = {};   // worked out once: this runs for every vehicle on every frame
 const turn = (a) => ((((a % 360) + 540) % 360) - 180);
 export function screenSprite(dx, dy, elev = 35, n = 16) {
-  const want = Math.atan2(dx, -dy) / RAD, shown = SHOWN(elev, n);
-  let frame = 0;
-  shown.forEach((s, f) => { if (Math.abs(turn(want - s)) < Math.abs(turn(want - shown[frame]))) frame = f; });
+  const want = Math.atan2(dx, -dy) / RAD, shown = (shownFor[`${elev}/${n}`] ||= SHOWN(elev, n));
+  let frame = 0, least = Infinity;
+  for (let f = 0; f < n; f++) { const gap = Math.abs(turn(want - shown[f])); if (gap < least) { least = gap; frame = f; } }
   return { frame, rot: turn(want - shown[frame]) + 0 };   // + 0: no -0
 }
 
@@ -134,6 +135,17 @@ export function spriteDistance(x, y, dx, dy, half) {
   const len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
   const t = Math.max(-half, Math.min(half, x * ux + y * uy));
   return Math.hypot(x - t * ux, y - t * uy);
+}
+
+// How much bigger or smaller the map draws a symbol for its distance from the camera, as a share of its size at the map's
+// centre: `depth` is its distance over the centre's. Half the perspective, as MapLibre does for its own symbols.
+export const symbolScale = (depth, flat = false) => 0.5 + 0.5 * (flat ? depth : 1 / depth);
+
+// The labels that can be shown without covering each other: earlier ones win. Each is { x, y, w, h }, x and y its centre.
+export function clearLabels(labels) {
+  const kept = [];
+  for (const a of labels) if (!kept.some((b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h)) kept.push(a);
+  return kept;
 }
 
 // A bus route's two directions side by side, like a line diagram: `a` in its travel order, `b` (the way back)
@@ -516,25 +528,6 @@ export function incidentPoints(rows) {
     const lon = +r?.Longitude, lat = +r?.Latitude;
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || typeof r?.Message !== "string" || r.Message === "") continue;
     out.push({ type: r.Type, message: r.Message, lon, lat });
-  }
-  return out;
-}
-
-// A signed distance field for an SDF icon, from a w×h inside/outside mask, in MapLibre's encoding (TinySDF: radius 8,
-// cutoff 0.25): the shape's edge is 191, each pixel outward is 32 less, so a halo of up to ~6 px has room to draw.
-// Brute force over the edge pixels; fine for a small icon made once.
-export function sdfAlpha(mask, w, h) {
-  const edge = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, m = mask[i];
-    if ((x > 0 && mask[i - 1] !== m) || (x < w - 1 && mask[i + 1] !== m) || (y > 0 && mask[i - w] !== m) || (y < h - 1 && mask[i + w] !== m)) edge.push(x, y);
-  }
-  const out = new Uint8ClampedArray(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let d = Infinity;
-    for (let k = 0; k < edge.length; k += 2) d = Math.min(d, (edge[k] - x) ** 2 + (edge[k + 1] - y) ** 2);
-    d = Math.sqrt(d) + 0.5;   // distance to the boundary between the two pixel classes
-    out[y * w + x] = 255 - 255 * ((mask[y * w + x] ? -d : d) / 8 + 0.25);
   }
   return out;
 }
