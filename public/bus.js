@@ -76,7 +76,7 @@ export async function initBus(map, app, sprites) {
 
   const railOpacity = map.getLayer("rail-line") ? map.getPaintProperty("rail-line", "line-opacity") : undefined;
 
-  // Live buses glide to their newest reported spot (over 3 s for a clicked stop's buses, over the 20 s between polls
+  // Live buses glide to their newest reported spot (over 3 s for a clicked stop's buses, over the 12 s between polls
   // for the ones around the view). On their route (once the route lines are in) they glide along it and face along
   // the road; otherwise in a straight line, facing the way they moved.
   // key ("s:" + service no for a clicked stop's next buses, "c:" + id around the view) -> { no, dur, seen, ... } and
@@ -140,14 +140,15 @@ export async function initBus(map, app, sprites) {
     }
   }
 
-  // ---- real buses around the view, zoomed in: every 20 s, where the incoming buses of the stops on screen are ----
+  // ---- real buses around the view, zoomed in: every 12 s, where the incoming buses of the stops on screen are ----
   // (LTA DataMall via /api/arrivals; LTA gives bus positions only per stop, so this is every bus heading for a stop
-  // in view, drawn up to 20 s behind as it glides between reports)
-  const CITY_ZOOM = 14;
+  // in view, drawn up to 12 s behind as it glides between reports.
+  // LTA moves its positions on a 12 s beat, most buses every second beat, so asking more often gains little.)
+  const CITY_ZOOM = 14, POLL_MS = 12000;
   let cityId = 0, polling = false, lastPoll = 0, cityState = "";   // cityState: "" | "on" | "down"
   const cityOn = () => map.getZoom() >= CITY_ZOOM && app.layerEnabled("buses");
   async function pollCity() {
-    if (polling) return;
+    if (polling || document.hidden) return;
     if (!cityOn()) { if (cityState) { forget("c:"); cityState = ""; drawLive(); } return; }
     polling = true; lastPoll = Date.now();
     try {
@@ -168,6 +169,8 @@ export async function initBus(map, app, sprites) {
         const p = [x.lng, x.lat];
         if (!sightings.some((t) => t.no === x.no && metres(t.p, p) < 80)) sightings.push({ no: x.no, code, p, load: x.load });
       }
+      // reported by no stop for 45 s: it has finished its trip or left the view (or the page was hidden)
+      for (const [k, b] of live) if (k.startsWith("c:") && Date.now() - b.seen > 45000) live.delete(k);
       // each keeps the identity of the nearest bus of its service already drawn (within 1 km), so it glides on
       const free = new Set([...live.keys()].filter((k) => k.startsWith("c:")));
       for (const t of sightings) {
@@ -175,17 +178,16 @@ export async function initBus(map, app, sprites) {
         for (const k of free) { const x = live.get(k); if (x.no !== t.no) continue; const d = metres(at(x), t.p); if (d < bd) { bd = d; best = k; } }
         const key = best || "c:" + ++cityId;
         free.delete(key);
-        place(key, t.no, t.code, t.p, routeShapes, 20000, t.load);
+        place(key, t.no, t.code, t.p, routeShapes, POLL_MS, t.load);
       }
-      // reported by no stop for 45 s: it has finished its trip or left the view
-      for (const k of free) if (Date.now() - live.get(k).seen > 45000) live.delete(k);
       cityState = "on";
       drawLive();
       // First sightings can point toward the stop. Later updates use the loaded shapes to follow the road.
       if (sightings.length && !routeShapes) routes().catch(() => {});
     } catch { cityState = "down"; } finally { polling = false; }
   }
-  setInterval(pollCity, 20000); pollCity();
+  setInterval(pollCity, POLL_MS); pollCity();
+  document.addEventListener("visibilitychange", pollCity);
   map.on("moveend", () => { if (app.cameraFollow) return; if (Date.now() - lastPoll > 4000 || !cityOn()) pollCity(); });
   const cityCount = () => [...live.keys()].filter((k) => k.startsWith("c:")).length;
 

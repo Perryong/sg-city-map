@@ -1,8 +1,9 @@
 // /api/arrivals?stops=01012,01013,...: where the incoming buses are, read from LTA DataMall's BusArrival for each stop
 // (LTA publishes bus positions only there). The AccountKey stays on the server (env LTA_KEY). Each stop's answer is
-// kept 15 s per warm instance, and the CDN keeps a whole response 15 s, so viewers share requests.
+// kept 6 s per warm instance, and the CDN keeps a whole response 6 s, so viewers share requests. No
+// stale-while-revalidate: with it, a lone viewer is always handed the answer from the poll before.
 const LTA = "https://datamall2.mytransport.sg/ltaodataservice/v3/BusArrival?BusStopCode=";
-const MAX = 150, TTL = 15000, PARALLEL = 12;
+const MAX = 150, TTL = 6000, PARALLEL = 12;
 const cache = new Map();   // stop code -> { t, buses }
 
 async function stop(code) {
@@ -25,7 +26,7 @@ export default async function handler(req, res) {
   const send = (status, body, cacheable) => {
     res.statusCode = status;
     res.setHeader("Content-Type", "application/json");
-    res.setHeader("Cache-Control", cacheable ? "public, s-maxage=15, stale-while-revalidate=15" : "no-store");
+    res.setHeader("Cache-Control", cacheable ? "public, s-maxage=6" : "no-store");
     res.end(JSON.stringify(body));
   };
   if (!process.env.LTA_KEY) return send(503, { error: "LTA_KEY not set" });
