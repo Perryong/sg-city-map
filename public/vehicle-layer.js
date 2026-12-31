@@ -139,6 +139,7 @@ export function vehicleLayer(map, { id, minzoom = 0, sheet, vehicles, repaintIn,
   }
 
   function render(gl, { defaultProjectionData }) {
+    if (map.getZoom() < minzoom) return void (shown = []);   // MapLibre ignores a custom layer's own minzoom
     if (!program) setUp(gl);
     shown = place(defaultProjectionData.mainMatrix);
     if (shown.length) {
@@ -185,5 +186,5 @@ export function vehicleLayer(map, { id, minzoom = 0, sheet, vehicles, repaintIn,
   };
 
   map.on("webglcontextrestored", () => { program = null; });
-  return { layer: { id, type: "custom", minzoom, render }, pick, inView };
+  return { layer: { id, type: "custom", render }, pick, inView };
 }

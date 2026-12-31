@@ -343,12 +343,21 @@ export async function initBus(map, app, sprites) {
     const b = new maplibregl.LngLatBounds(); routeStops.forEach((f) => b.extend(f.geometry.coordinates));
     // Follow already owns the camera. Fitting the whole route would yank it away from the bus.
     const following = document.querySelector("#card [data-follow-kind][aria-pressed='true']");
-    if (!b.isEmpty() && !following && opts?.place !== false) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
+    // A tapped live bus stays in view: the whole route is too far out for live buses, so there would be none to follow.
+    if (!b.isEmpty() && !following && bus?.kind !== "live-bus" && opts?.place !== false) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15 });
     return true;
   }
 
+  // A stop's own buses stop updating when its card closes, so opening one hands over to the same bus in the view's list.
+  function lasting(id) {
+    const b = String(id).startsWith("s:") && live.get(id);
+    if (!b) return id;
+    const [best] = [...live].filter(([k, x]) => k.startsWith("c:") && x.no === b.no)
+      .map(([k, x]) => [k, metres(at(x), at(b))]).filter(([, d]) => d < 400).sort((x, y) => x[1] - y[1]);
+    return best ? best[0] : id;
+  }
   const openBus = (kind) => (f) => {
-    const id = f.properties?.id;
+    const id = kind === "live-bus" ? lasting(f.properties?.id) : f.properties?.id;
     spareLive = kind === "live-bus" && id ? String(id) : null;
     showService(f.properties.no, id == null || id === "" ? undefined : { kind, id: String(id) });
     spareLive = null;
