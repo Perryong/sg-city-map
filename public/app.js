@@ -247,6 +247,14 @@ function syncFollowButton() {
     btn.setAttribute("aria-pressed", on ? "true" : "false");
   }
 }
+// Where the camera must look for the vehicle to sit mid-view. On a phone the card covers the lower half, so that is
+// the middle of the map left above it.
+function followCentre(pos) {
+  const card = document.getElementById("card");
+  if (!phone.matches || card.hidden) return pos;
+  const p = map.project(pos), middle = (header.getBoundingClientRect().bottom + card.getBoundingClientRect().top) / 2;
+  return map.unproject([p.x, p.y + map.getCanvas().clientHeight / 2 - middle]).toArray();
+}
 function cameraBusy() { return pitching || map.isZooming() || map.isRotating(); }
 function setFollow(next) {
   const prev = followed;
@@ -267,7 +275,7 @@ function followFrame(now) {
   const pos = vehicleAt(followed);
   if (!pos) { setFollow(followStep(followed, { type: "gone" })); return; }
   const c = map.getCenter();
-  const cmd = followEase(now, easedAt, cameraBusy(), [c.lng, c.lat], pos);
+  const cmd = followEase(now, easedAt, cameraBusy(), [c.lng, c.lat], followCentre(pos));
   easedAt = now;
   // jumpTo applies this frame's blend. easeTo would restart its curve every call.
   if (cmd) {
