@@ -1,7 +1,7 @@
 // Buses: every stop and service route from cheeaun/sgbusdata (data.busrouter.sg, MIT, built from LTA DataMall),
 // and live arrivals per stop from arrivelah (LTA DataMall's BusArrival), which also says where each incoming bus is.
 // Click a stop for its next buses (their live positions show on the map); click a service for its route.
-import { metres, measure, along, onRoute, ladder, trainDistances, frequencyBand } from "./geo.js";
+import { metres, measure, along, onRoute, ladder, trainDistances, frequencyBand, matchBuses, nearAlong } from "./geo.js";
 import { showCard, updateCard, refreshCardContent, isOpen, esc, fitPadding, followButton } from "./ui.js";
 import { busLoad, busLoadColor } from "./bus-load.js";
 import { eased, onActivity } from "./pace.js";
@@ -79,7 +79,8 @@ export async function initBus(map, app, sprites) {
   // Live buses glide to their newest reported spot (over 3 s for a clicked stop's buses, over the 12 s between polls
   // for the ones around the view). On their route (once the route lines are in) they glide along it and face along
   // the road; otherwise in a straight line, facing the way they moved.
-  // key ("s:" + service no for a clicked stop's next buses, "c:" + id around the view) -> { no, dur, seen, ... } and
+  // key ("s:" + id for a clicked stop's next buses, "c:" + id around the view) -> { no, dest, type, p, dur, seen, ... }
+  // (p = where it was last reported, and with no, dest and type, what tells it from the others: see matchBuses) and
   // { m, a0, a1, dir, t0 } on the route (a = metres along line m, dir = which way along it the bus is going), or
   // { from, to, t0, way: [a, b] }
   const live = new Map();
@@ -122,21 +123,30 @@ export async function initBus(map, app, sprites) {
     for (const k of [...live.keys()]) if (k.startsWith("s:") && k !== spareLive) live.delete(k);
     drawLive();
   };
-  // bus `key` (service `no`, heading for stop `code`) was reported at p: glide it there over `dur` ms
-  function place(key, no, code, p, all, dur, load) {
+  let busId = 0;
+  // the buses LTA reports now, each glided on over `dur` ms from where that same bus is drawn; a new one just appears
+  function placeAll(prefix, sightings, all, dur) {
+    const keys = matchBuses([...live].filter(([k]) => k.startsWith(prefix)), sightings, Date.now()).map((k) => k || prefix + ++busId);
+    sightings.forEach((t, i) => place(keys[i], t, all, dur));
+    return new Set(keys);
+  }
+  // bus `key` was reported as `t` ({ no, dest, type, p, load }, heading for stop `code`): glide it there over `dur` ms
+  function place(key, { no, dest, type, code, p, load }, all, dur) {
     const b = live.get(key), r = all && routeTo(all, no, code), on = r && onRoute(r.m, r.s, p, r.upTo), c = stops[code];
-    const reported = typeof load === "string" ? load : "";
+    const bus = { no, dest, type, p, load: typeof load === "string" ? load : "", dur, seen: Date.now(), t0: Date.now() };
     if (on && on.off < 60) {
-      // glide on from where it is drawn, unless that is far round the line (a route over the same road twice)
-      const same = b?.m === r.m && Math.abs(alongNow(b) - on.along) < metres(at(b), p) * 3 + 200, a0 = same ? alongNow(b) : on.along;
+      // glide on from where it is drawn, unless that is far round the line. Where the line runs over one road twice,
+      // the report can land on the other pass: then glide from the same place on that pass.
+      const reach = b && metres(at(b), p) * 3 + 200, same = b?.m?.coords === r.m.coords && Math.abs(alongNow(b) - on.along) < reach;
+      const a0 = same ? alongNow(b) : (b && nearAlong(r.m, at(b), on.along, reach)) ?? on.along, moved = on.along - a0;
       // which way it is going: the way it has moved along its road if it has (that settles it), else what it
       // was going before, else the guess from its stops
-      const dir = same && Math.abs(on.along - a0) >= 30 ? Math.sign(on.along - a0) : same ? b.dir : on.dir;
-      live.set(key, { no, load: reported, dur, seen: Date.now(), m: r.m, a0, a1: on.along, dir, t0: Date.now() });
+      const dir = Math.abs(moved) >= 30 ? Math.sign(moved) : same ? b.dir : on.dir;
+      live.set(key, { ...bus, m: r.m, a0, a1: on.along, dir });
     } else {
       // off its route (or no route): the way it moved since the last report, else towards this stop
       const from = b ? at(b) : p, w = metres(from, p) > 5 ? [from, p] : b && !b.m ? b.way : [p, [c.lon, c.lat]];
-      live.set(key, { no, load: reported, dur, seen: Date.now(), from, to: p, t0: Date.now(), way: w });
+      live.set(key, { ...bus, from, to: p, way: w });
     }
   }
 
@@ -145,7 +155,7 @@ export async function initBus(map, app, sprites) {
   // in view, drawn up to 12 s behind as it glides between reports.
   // LTA moves its positions on a 12 s beat, most buses every second beat, so asking more often gains little.)
   const CITY_ZOOM = 14, POLL_MS = 12000;
-  let cityId = 0, polling = false, lastPoll = 0, cityState = "";   // cityState: "" | "on" | "down"
+  let polling = false, lastPoll = 0, cityState = "";   // cityState: "" | "on" | "down"
   const cityOn = () => map.getZoom() >= CITY_ZOOM && app.layerEnabled("buses");
   async function pollCity() {
     if (polling || document.hidden) return;
@@ -163,23 +173,15 @@ export async function initBus(map, app, sprites) {
         })
         : { stops: {} };
       if (!cityOn()) return;
-      // one sighting per bus: the same service seen from several stops within 80 m is one bus
+      // one sighting per bus: the same one seen from several stops, within 80 m
       const sightings = [];
       for (const [code, buses] of Object.entries(j.stops)) for (const x of buses) {
         const p = [x.lng, x.lat];
-        if (!sightings.some((t) => t.no === x.no && metres(t.p, p) < 80)) sightings.push({ no: x.no, code, p, load: x.load });
+        if (!sightings.some((t) => t.no === x.no && t.dest === x.dest && t.type === x.type && metres(t.p, p) < 80)) sightings.push({ no: x.no, dest: x.dest, type: x.type, code, p, load: x.load });
       }
       // reported by no stop for 45 s: it has finished its trip or left the view (or the page was hidden)
       for (const [k, b] of live) if (k.startsWith("c:") && Date.now() - b.seen > 45000) live.delete(k);
-      // each keeps the identity of the nearest bus of its service already drawn (within 1 km), so it glides on
-      const free = new Set([...live.keys()].filter((k) => k.startsWith("c:")));
-      for (const t of sightings) {
-        let best = null, bd = 1000;
-        for (const k of free) { const x = live.get(k); if (x.no !== t.no) continue; const d = metres(at(x), t.p); if (d < bd) { bd = d; best = k; } }
-        const key = best || "c:" + ++cityId;
-        free.delete(key);
-        place(key, t.no, t.code, t.p, routeShapes, POLL_MS, t.load);
-      }
+      placeAll("c:", sightings, routeShapes, POLL_MS);
       cityState = "on";
       drawLive();
       // First sightings can point toward the stop. Later updates use the loaded shapes to follow the road.
@@ -288,8 +290,7 @@ export async function initBus(map, app, sprites) {
         // where the next bus of each service is now (0,0 when the operator isn't reporting it)
         const all = await routes().catch(() => null);   // the route lines, to put each bus on its road
         if (!alive) return;
-        const seen = new Set();
-        for (const v of svc.filter((v) => v.next?.lat)) { place("s:" + v.no, v.no, code, [v.next.lng, v.next.lat], all, 3000, v.next.load); seen.add("s:" + v.no); }
+        const seen = placeAll("s:", svc.filter((v) => v.next?.lat).map(({ no, next: n }) => ({ no, dest: n.destination_code, type: n.type, code, p: [n.lng, n.lat], load: n.load })), all, 3000);
         for (const k of live.keys()) if (k.startsWith("s:") && !seen.has(k)) live.delete(k);
         drawLive();
       } catch { if (alive) refreshCardContent(arrivals, `<p class="sub">Arrivals are unavailable right now.</p>`); }
@@ -352,7 +353,7 @@ export async function initBus(map, app, sprites) {
   function lasting(id) {
     const b = String(id).startsWith("s:") && live.get(id);
     if (!b) return id;
-    const [best] = [...live].filter(([k, x]) => k.startsWith("c:") && x.no === b.no)
+    const [best] = [...live].filter(([k, x]) => k.startsWith("c:") && x.no === b.no && x.dest === b.dest && x.type === b.type)
       .map(([k, x]) => [k, metres(at(x), at(b))]).filter(([, d]) => d < 400).sort((x, y) => x[1] - y[1]);
     return best ? best[0] : id;
   }

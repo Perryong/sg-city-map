@@ -74,6 +74,14 @@ export function onRoute(m, s, p, upTo = Infinity) {
   return { along: best.along, off: best.off, dir: best.dir };
 }
 
+// How far along the line p is, counting only the stretch within `reach` metres of `d` along it: the pass of a road
+// the line runs over twice that is the one at `d`. null when that stretch comes no nearer than 60 m to p.
+export function nearAlong(m, p, d, reach) {
+  let best = { along: null, off: 60 };
+  for (let i = 0; i < m.coords.length; i++) { const r = onSegment(m, i, p, d - reach, d + reach); if (r && r.off < best.off) best = r; }
+  return best.along;
+}
+
 // Evenly spaced trains running a line at a steady speed. A loop runs one way round; an end-to-end line runs out and
 // back, so half the trains are heading each way. Same clock for everyone, so every viewer sees the same trains.
 export function trainDistances(length, loop, speed, headway, tSec) {
@@ -231,6 +239,24 @@ export function taxiPositions(json) {
     }
   }
   return out;
+}
+
+// LTA gives buses no IDs. Which drawn bus each sighting is: one of the same service, destination and type (LTA reports
+// those alike from every stop) that could have driven there since it was last seen, nearest pairs first, else null.
+// drawn: [key, { no, dest, type, p, seen }], p its last reported place. The 200 m is because LTA can hold a bus's
+// position for up to 36 s and then report the whole drive at once.
+// ponytail: two buses of one service running bunched together can still swap.
+export function matchBuses(drawn, sightings, now) {
+  const pairs = [], used = new Set(), keys = sightings.map(() => null);
+  sightings.forEach((s, i) => {
+    for (const [key, b] of drawn) {
+      if (b.no !== s.no || b.dest !== s.dest || b.type !== s.type) continue;
+      const d = metres(b.p, s.p);
+      if (d <= Math.min(1000, 200 + (25 * (now - b.seen)) / 1000)) pairs.push([d, key, i]);
+    }
+  });
+  for (const [, key, i] of pairs.sort((a, b) => a[0] - b[0])) if (keys[i] == null && !used.has(key)) { keys[i] = key; used.add(key); }
+  return keys;
 }
 
 // The taxi feed has no IDs. Match each new position to the nearest previous one within 300 m.
