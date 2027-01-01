@@ -14,7 +14,7 @@ async function stop(code) {
   const j = await r.json(), buses = [];
   for (const s of j.Services || []) for (const k of ["NextBus", "NextBus2", "NextBus3"]) {
     const b = s[k], lat = +b?.Latitude, lng = +b?.Longitude;
-    if (lat && lng) buses.push({ no: s.ServiceNo, lat, lng, eta: b.EstimatedArrival, load: b.Load, type: b.Type });
+    if (lat && lng) buses.push({ no: s.ServiceNo, lat, lng, eta: b.EstimatedArrival, load: b.Load, type: b.Type, dest: b.DestinationCode });
   }
   cache.set(code, { t: Date.now(), buses });
   if (cache.size > 6000) cache.delete(cache.keys().next().value);
